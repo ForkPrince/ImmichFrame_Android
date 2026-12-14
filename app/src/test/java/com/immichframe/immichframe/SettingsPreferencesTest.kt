@@ -24,9 +24,10 @@ class SettingsPreferencesTest {
             "settingsLock", "screenBrightness", "autoBrightness", "keepScreenOn",
             "textSizePercent", "screenOrientation", "openDisplaySettings", "mediaVolume",
             "openSoundSettings", "openDateTimeSettings", "openLanguageSettings",
-            "openWifiSettings", "androidSettings", "deviceModel", "androidVersion", "appVersion",
-            "screenResolution", "storageInfo", "ipAddress", "activeTimes",
-            "active_schedule_edit", "active_schedule_admin", "powerScreenOff",
+            "wifi_settings", "wifiEnabled", "wifiStatus", "wifiScan", "wifiNetworks",
+            "openWifiSystemSettings", "androidSettings", "overlayPermission", "deviceModel",
+            "androidVersion", "appVersion", "screenResolution", "storageInfo", "ipAddress",
+            "activeTimes", "active_schedule_edit", "active_schedule_admin", "powerScreenOff",
             "powerRestartApp", "powerReboot", "closeSettings"
         )
         for (key in expectedKeys) {

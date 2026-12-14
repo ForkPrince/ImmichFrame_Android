@@ -101,13 +101,35 @@
         </PreferenceCategory>
 
         <PreferenceCategory android:title="Network">
-            <Preference
-                android:key="openWifiSettings"
-                android:summary="Connect the frame to Wi-Fi"
-                android:title="Wi-Fi Settings" />
+            <PreferenceScreen
+                android:key="wifi_settings"
+                android:summary="Connect the frame to a Wi-Fi network"
+                android:title="Wi-Fi">
+                <SwitchPreferenceCompat
+                    android:key="wifiEnabled"
+                    android:title="Wi-Fi" />
+                <Preference
+                    android:key="wifiStatus"
+                    android:selectable="false"
+                    android:title="Connection" />
+                <Preference
+                    android:key="wifiScan"
+                    android:summary="Refresh the list of available networks"
+                    android:title="Scan for Networks" />
+                <PreferenceCategory
+                    android:key="wifiNetworks"
+                    android:title="Available Networks" />
+                <Preference
+                    android:key="openWifiSystemSettings"
+                    android:summary="Fallback to the Android Wi-Fi settings"
+                    android:title="Android Wi-Fi Settings" />
+            </PreferenceScreen>
         </PreferenceCategory>
 
         <PreferenceCategory android:title="System">
+            <Preference
+                android:key="overlayPermission"
+                android:title="Floating Return Button" />
             <Preference
                 android:defaultValue=""
                 android:key="androidSettings"

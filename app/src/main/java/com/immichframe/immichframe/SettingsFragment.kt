@@ -1,13 +1,20 @@
 package com.immichframe.immichframe
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.media.AudioManager
+import android.net.wifi.ScanResult
+import android.net.wifi.WifiConfiguration
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -17,10 +24,16 @@ import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
 import android.text.InputType
+import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
 import androidx.preference.SeekBarPreference
@@ -32,6 +45,25 @@ import java.text.DateFormatSymbols
 import java.util.Locale
 
 class SettingsFragment : PreferenceFragmentCompat() {
+    private var wifiManager: WifiManager? = null
+    private var wifiReceiverRegistered = false
+    private var locationPermissionAsked = false
+
+    private val wifiReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                WifiManager.SCAN_RESULTS_AVAILABLE_ACTION -> updateWifiNetworks()
+                WifiManager.WIFI_STATE_CHANGED_ACTION,
+                WifiManager.NETWORK_STATE_CHANGED_ACTION -> updateWifiState()
+            }
+        }
+    }
+
+    private val locationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) scanWifiNetworks()
+        }
+
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         setPreferencesFromResource(R.xml.settings_view, rootKey)
         val chkUseWebView = findPreference<SwitchPreferenceCompat>("useWebView")
@@ -122,6 +154,9 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
         setupDeviceSettings()
         setupPowerOptions()
+        if (preferenceScreen?.key == "wifi_settings") {
+            setupWifiSettings()
+        }
 
         val btnClose = findPreference<Preference>("closeSettings")
         btnClose?.setOnPreferenceClickListener {
@@ -167,6 +202,39 @@ class SettingsFragment : PreferenceFragmentCompat() {
         super.onResume()
         updateAdminSummary(findPreference("active_schedule_admin"))
         updateScheduleSummary(findPreference("active_schedule_edit"))
+        findPreference<Preference>("overlayPermission")?.summary = overlayPermissionSummary()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (preferenceScreen?.key != "wifi_settings") return
+        val filter = IntentFilter().apply {
+            addAction(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION)
+            addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
+            addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION)
+        }
+        ContextCompat.registerReceiver(
+            requireContext(),
+            wifiReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        wifiReceiverRegistered = true
+        updateWifiState()
+        if (hasLocationPermission()) {
+            scanWifiNetworks()
+        } else if (!locationPermissionAsked) {
+            locationPermissionAsked = true
+            locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (wifiReceiverRegistered) {
+            requireContext().unregisterReceiver(wifiReceiver)
+            wifiReceiverRegistered = false
+        }
     }
 
     private fun updateScheduleSummary(preference: Preference?) {
@@ -275,7 +343,28 @@ class SettingsFragment : PreferenceFragmentCompat() {
         openSettingsPreference("openSoundSettings", Settings.ACTION_SOUND_SETTINGS)
         openSettingsPreference("openDateTimeSettings", Settings.ACTION_DATE_SETTINGS)
         openSettingsPreference("openLanguageSettings", Settings.ACTION_LOCALE_SETTINGS)
-        openSettingsPreference("openWifiSettings", Settings.ACTION_WIFI_SETTINGS)
+        openSettingsPreference("openWifiSystemSettings", Settings.ACTION_WIFI_SETTINGS)
+
+        findPreference<Preference>("overlayPermission")?.apply {
+            summary = overlayPermissionSummary()
+            setOnPreferenceClickListener {
+                try {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            "package:${requireContext().packageName}".toUri()
+                        )
+                    )
+                } catch (_: Exception) {
+                    Toast.makeText(
+                        requireContext(),
+                        "Not available on this device",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                true
+            }
+        }
 
         setupDeviceInfo()
     }
@@ -295,6 +384,13 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
     private fun brightnessSummary(value: Int): String =
         if (value == 0) "System default" else "$value%"
+
+    private fun overlayPermissionSummary(): String =
+        if (Settings.canDrawOverlays(requireContext())) {
+            "Allowed - a return button is shown over Android settings"
+        } else {
+            "Tap to allow 'display over other apps' (needed for the return button)"
+        }
 
     private fun setupDeviceInfo() {
         val context = requireContext()
@@ -423,5 +519,230 @@ class SettingsFragment : PreferenceFragmentCompat() {
             )
         }
         startActivity(intent)
+    }
+
+    // --- Wi-Fi -------------------------------------------------------------
+
+    private fun setupWifiSettings() {
+        val context = requireContext()
+        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        wifiManager = wifi
+
+        findPreference<SwitchPreferenceCompat>("wifiEnabled")?.apply {
+            isChecked = wifi.isWifiEnabled
+            setOnPreferenceChangeListener { _, newValue ->
+                val enabled = newValue as Boolean
+                @Suppress("DEPRECATION")
+                if (!wifi.setWifiEnabled(enabled)) {
+                    Toast.makeText(
+                        context,
+                        "Wi-Fi can only be changed from Android settings",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    openSystemWifiSettings()
+                    false
+                } else {
+                    true
+                }
+            }
+        }
+
+        findPreference<Preference>("wifiScan")?.setOnPreferenceClickListener {
+            if (hasLocationPermission()) {
+                scanWifiNetworks()
+            } else {
+                locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+            }
+            true
+        }
+
+        updateWifiState()
+    }
+
+    private fun openSystemWifiSettings() {
+        (activity as? SettingsActivity)?.showReturnOverlay()
+        try {
+            startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+        } catch (_: Exception) {
+            Toast.makeText(requireContext(), "Not available on this device", Toast.LENGTH_SHORT)
+                .show()
+        }
+    }
+
+    private fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            requireContext(),
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+    @Suppress("DEPRECATION")
+    private fun scanWifiNetworks() {
+        val wifi = wifiManager ?: return
+        if (!wifi.isWifiEnabled) {
+            Toast.makeText(requireContext(), "Turn Wi-Fi on first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!wifi.startScan()) {
+            Toast.makeText(
+                requireContext(),
+                "Could not start a scan, try again in a moment",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    private fun updateWifiState() {
+        val wifi = wifiManager ?: return
+        findPreference<SwitchPreferenceCompat>("wifiEnabled")?.isChecked = wifi.isWifiEnabled
+
+        val ssid = currentWifiSsid()
+        findPreference<Preference>("wifiStatus")?.summary = when {
+            !wifi.isWifiEnabled -> "Wi-Fi is off"
+            ssid != null -> "Connected to $ssid"
+            else -> "Not connected"
+        }
+
+        if (wifi.isWifiEnabled) {
+            updateWifiNetworks()
+        } else {
+            findPreference<PreferenceCategory>("wifiNetworks")?.removeAll()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun currentWifiSsid(): String? {
+        if (!hasLocationPermission()) return null
+        val ssid = wifiManager?.connectionInfo?.ssid ?: return null
+        if (ssid.isEmpty() || ssid == "<unknown ssid>") return null
+        return ssid.trim('"')
+    }
+
+    @Suppress("DEPRECATION")
+    private fun updateWifiNetworks() {
+        val context = context ?: return
+        val wifi = wifiManager ?: return
+        val category = findPreference<PreferenceCategory>("wifiNetworks") ?: return
+        if (!wifi.isWifiEnabled) {
+            category.removeAll()
+            return
+        }
+
+        val results: List<ScanResult> = if (hasLocationPermission()) {
+            try {
+                wifi.scanResults
+            } catch (_: SecurityException) {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+
+        // Several access points can share an SSID; keep the strongest one
+        val best = LinkedHashMap<String, ScanResult>()
+        for (result in results) {
+            val ssid = result.SSID ?: continue
+            if (ssid.isEmpty()) continue
+            val existing = best[ssid]
+            if (existing == null || result.level > existing.level) best[ssid] = result
+        }
+
+        val connectedSsid = currentWifiSsid()
+        category.removeAll()
+        for ((ssid, result) in best.entries.sortedByDescending { it.value.level }) {
+            category.addPreference(Preference(context).apply {
+                title = ssid
+                summary = when {
+                    ssid == connectedSsid -> "Connected"
+                    isSecured(result) -> "Secured"
+                    else -> "Open"
+                }
+                setOnPreferenceClickListener {
+                    if (isSecured(result)) {
+                        showWifiPasswordDialog(ssid)
+                    } else {
+                        connectToWifi(ssid, "")
+                    }
+                    true
+                }
+            })
+        }
+
+        if (best.isEmpty()) {
+            category.addPreference(Preference(context).apply {
+                title = "No networks found"
+                summary = if (!hasLocationPermission()) {
+                    "Location permission is needed to list Wi-Fi networks"
+                } else {
+                    "Tap 'Scan for Networks' to try again"
+                }
+                isSelectable = false
+            })
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun isSecured(result: ScanResult): Boolean {
+        val capabilities = result.capabilities ?: return false
+        return capabilities.contains("WPA") || capabilities.contains("WEP") ||
+            capabilities.contains("SAE")
+    }
+
+    private fun showWifiPasswordDialog(ssid: String) {
+        val context = requireContext()
+        val input = EditText(context).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint = "Password"
+        }
+        val container = FrameLayout(context).apply {
+            val padding = (24 * resources.displayMetrics.density).toInt()
+            setPadding(padding, padding / 2, padding, 0)
+            addView(
+                input,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+        MaterialAlertDialogBuilder(context)
+            .setTitle(ssid)
+            .setView(container)
+            .setPositiveButton("Connect") { _, _ -> connectToWifi(ssid, input.text.toString()) }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private fun connectToWifi(ssid: String, password: String) {
+        // Only reachable from scan results, which already require the location permission
+        val wifi = wifiManager ?: return
+        val config = WifiConfiguration().apply {
+            SSID = "\"$ssid\""
+            if (password.isNotEmpty()) {
+                preSharedKey = "\"$password\""
+                allowedKeyManagement.set(WifiConfiguration.KeyMgmt.WPA_PSK)
+            } else {
+                allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE)
+            }
+        }
+        val existing = wifi.configuredNetworks?.firstOrNull { it.SSID == config.SSID }
+        val netId = if (existing != null) {
+            existing.preSharedKey = config.preSharedKey
+            existing.allowedKeyManagement = config.allowedKeyManagement
+            wifi.updateNetwork(existing)
+        } else {
+            wifi.addNetwork(config)
+        }
+        if (netId == -1) {
+            Toast.makeText(requireContext(), "Could not save the network", Toast.LENGTH_SHORT)
+                .show()
+            return
+        }
+        wifi.saveConfiguration()
+        wifi.disconnect()
+        wifi.enableNetwork(netId, true)
+        wifi.reconnect()
+        Toast.makeText(requireContext(), "Connecting to $ssid…", Toast.LENGTH_SHORT).show()
     }
 }

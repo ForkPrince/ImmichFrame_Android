@@ -2,10 +2,8 @@ package com.immichframe.immichframe
 
 import android.content.Intent
 import android.os.Bundle
-import android.provider.Settings
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.net.toUri
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceScreen
 import com.google.android.material.appbar.MaterialToolbar
@@ -14,7 +12,7 @@ class SettingsActivity : AppCompatActivity(),
     PreferenceFragmentCompat.OnPreferenceStartScreenCallback {
 
     private lateinit var returnOverlay: ReturnOverlay
-    private var overlayPermissionRequested = false
+    private var overlayHintShown = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,30 +43,22 @@ class SettingsActivity : AppCompatActivity(),
 
     /**
      * Shows the floating "back to ImmichFrame" button before the app sends the
-     * user to an Android settings screen. Asks for the overlay permission once
-     * if it has not been granted yet.
+     * user to an Android settings screen. If the overlay permission has not been
+     * granted yet, hints where to grant it (see the Floating Return Button
+     * preference) instead of hijacking the requested settings screen.
      */
     fun showReturnOverlay() {
         if (returnOverlay.canShow()) {
             returnOverlay.show()
             return
         }
-        if (overlayPermissionRequested) return
-        overlayPermissionRequested = true
+        if (overlayHintShown) return
+        overlayHintShown = true
         Toast.makeText(
             this,
-            "Allow 'display over other apps' to get the return button",
+            "Allow 'display over other apps' in Device Settings to get the return button",
             Toast.LENGTH_LONG
         ).show()
-        try {
-            startActivity(
-                Intent(
-                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                    "package:$packageName".toUri()
-                )
-            )
-        } catch (_: Exception) {
-        }
     }
 
     override fun onPreferenceStartScreen(
@@ -86,9 +76,9 @@ class SettingsActivity : AppCompatActivity(),
             .commit()
         supportActionBar?.title = pref.title
         supportFragmentManager.addOnBackStackChangedListener {
-            if (supportFragmentManager.backStackEntryCount == 0) {
-                supportActionBar?.title = "Settings"
-            }
+            val fragment = supportFragmentManager.findFragmentById(R.id.settingsContent)
+            val title = (fragment as? SettingsFragment)?.preferenceScreen?.title
+            supportActionBar?.title = title?.takeIf { it.isNotBlank() } ?: "Settings"
         }
         return true
     }

@@ -86,15 +86,13 @@ class SettingsActivityTest {
     }
 
     @Test
-    fun showReturnOverlay_withoutPermission_requestsOverlayPermission() {
+    fun showReturnOverlay_withoutPermission_doesNotLeaveTheApp() {
         val controller = Robolectric.buildActivity(SettingsActivity::class.java).setup()
         val activity = controller.get()
 
         activity.showReturnOverlay()
 
-        val started = Shadows.shadowOf(activity).nextStartedActivity
-        assertNotNull(started)
-        assertEquals(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, started.action)
+        assertNull(Shadows.shadowOf(activity).nextStartedActivity)
 
         controller.pause().stop().destroy()
     }
@@ -108,6 +106,58 @@ class SettingsActivityTest {
         activity.showReturnOverlay()
 
         assertNull(Shadows.shadowOf(activity).nextStartedActivity)
+
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun overlayPermissionPreference_requestsPermissionWhenMissing() {
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        val activity = controller.get()
+        activity.supportFragmentManager.executePendingTransactions()
+
+        val fragment = activity.supportFragmentManager.fragments
+            .filterIsInstance<SettingsFragment>()
+            .first()
+        val overlayPreference =
+            fragment.findPreference<androidx.preference.Preference>("overlayPermission")
+        assertNotNull(overlayPreference)
+
+        overlayPreference!!.performClick()
+
+        val started = Shadows.shadowOf(activity).nextStartedActivity
+        assertNotNull(started)
+        assertEquals(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, started.action)
+
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun wifiScreen_opensWithoutCrashing() {
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        val activity = controller.get()
+        activity.supportFragmentManager.executePendingTransactions()
+
+        val root = activity.supportFragmentManager.fragments
+            .filterIsInstance<SettingsFragment>()
+            .first()
+        val deviceSettings =
+            root.findPreference<androidx.preference.PreferenceScreen>("device_settings")!!
+        activity.onPreferenceStartScreen(root, deviceSettings)
+        activity.supportFragmentManager.executePendingTransactions()
+
+        val deviceFragment = activity.supportFragmentManager
+            .findFragmentById(R.id.settingsContent) as SettingsFragment
+        val wifiScreen =
+            deviceFragment.findPreference<androidx.preference.PreferenceScreen>("wifi_settings")!!
+        activity.onPreferenceStartScreen(deviceFragment, wifiScreen)
+        activity.supportFragmentManager.executePendingTransactions()
+
+        val wifiFragment = activity.supportFragmentManager
+            .findFragmentById(R.id.settingsContent) as SettingsFragment
+        assertEquals("wifi_settings", wifiFragment.preferenceScreen?.key)
+        assertNotNull(wifiFragment.findPreference<androidx.preference.Preference>("wifiEnabled"))
+        assertNotNull(wifiFragment.findPreference<androidx.preference.Preference>("wifiNetworks"))
 
         controller.pause().stop().destroy()
     }
