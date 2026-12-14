@@ -11,9 +11,15 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -57,6 +63,7 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.sqrt
 import kotlinx.coroutines.*
 import androidx.lifecycle.lifecycleScope
 import androidx.core.graphics.toColorInt
@@ -96,6 +103,15 @@ class MainActivity : AppCompatActivity() {
     private var portraitCache: Helpers.ImageResponse? = null
     private lateinit var imageCache: ImageCache
     private var lastCachedEntry: String? = null
+    private var lightSensorRegistered = false
+    private val lightSensorListener = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            if (event.sensor.type != Sensor.TYPE_LIGHT) return
+            applyLightSensorBrightness(event.values.firstOrNull() ?: return)
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
     // Native video: upcoming assets from api/Asset decide when a video slot comes up
     private val assetQueue = ArrayDeque<Helpers.AssetSummary>()
     private var serverBaseUrl = ""
@@ -160,7 +176,11 @@ class MainActivity : AppCompatActivity() {
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES)
         super.onCreate(savedInstanceState)
 
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (PreferenceManager.getDefaultSharedPreferences(applicationContext)
+                .getBoolean("keepScreenOn", true)
+        ) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
         setContentView(R.layout.main_view)
         hideSystemUI()
 
@@ -816,6 +836,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        applyDeviceDisplaySettings(prefs)
+
         webView.visibility = if (useWebView) View.VISIBLE else View.GONE
         imageView1.visibility = if (useWebView) View.GONE else View.VISIBLE
         imageView2.visibility = if (useWebView) View.GONE else View.VISIBLE
@@ -1062,6 +1084,75 @@ class MainActivity : AppCompatActivity() {
         window.attributes = lp
     }
 
+    /**
+     * Applies the display preferences from the Device Settings screen: brightness
+     * (manual, light-sensor automatic, or system), keep-screen-on and orientation.
+     */
+    private fun applyDeviceDisplaySettings(prefs: SharedPreferences) {
+        if (prefs.getBoolean("keepScreenOn", true)) {
+            if (isFrameInactive != true) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+
+        if (prefs.getBoolean("autoBrightness", false) && hasLightSensor()) {
+            startLightSensor()
+        } else {
+            stopLightSensor()
+            val brightness = prefs.getInt("screenBrightness", 0)
+            val lp = window.attributes
+            lp.screenBrightness = if (brightness > 0) {
+                brightness / 100f
+            } else {
+                WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            }
+            window.attributes = lp
+        }
+
+        requestedOrientation = when (prefs.getString("screenOrientation", "auto")) {
+            "landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            "reverseLandscape" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+            "reversePortrait" -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+            "sensorLandscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            "fullSensor" -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    private fun hasLightSensor(): Boolean =
+        (getSystemService(SENSOR_SERVICE) as SensorManager)
+            .getDefaultSensor(Sensor.TYPE_LIGHT) != null
+
+    private fun startLightSensor() {
+        if (lightSensorRegistered) return
+        val sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
+        val lightSensor = sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT) ?: return
+        sensorManager.registerListener(
+            lightSensorListener,
+            lightSensor,
+            SensorManager.SENSOR_DELAY_NORMAL
+        )
+        lightSensorRegistered = true
+    }
+
+    private fun stopLightSensor() {
+        if (!lightSensorRegistered) return
+        (getSystemService(SENSOR_SERVICE) as SensorManager).unregisterListener(lightSensorListener)
+        lightSensorRegistered = false
+    }
+
+    private fun applyLightSensorBrightness(lux: Float) {
+        if (isFrameInactive == true) return
+        // Perceptual curve: dim in dark rooms, full brightness in daylight
+        val fraction = 0.12f + 0.88f * sqrt(lux.coerceIn(0f, 1500f) / 1500f)
+        val lp = window.attributes
+        lp.screenBrightness = fraction.coerceIn(0.05f, 1f)
+        window.attributes = lp
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
@@ -1151,12 +1242,13 @@ class MainActivity : AppCompatActivity() {
                 val keyguardManager = getSystemService(KEYGUARD_SERVICE) as KeyguardManager
                 keyguardManager.requestDismissKeyguard(this, null)
             }
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                        or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-                        or WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-                        or WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
-            )
+            var flags = WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+            if (PreferenceManager.getDefaultSharedPreferences(applicationContext)
+                    .getBoolean("keepScreenOn", true)
+            ) {
+                flags = flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            }
+            window.addFlags(flags)
             val lp = window.attributes
             lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
             window.attributes = lp
@@ -1178,6 +1270,7 @@ class MainActivity : AppCompatActivity() {
             stopVideo()
             stopImageTimer()
             stopWeatherTimer()
+            stopLightSensor()
             if (useWebView) {
                 webView.loadUrl("about:blank")
             }
@@ -1345,6 +1438,10 @@ class MainActivity : AppCompatActivity() {
         // next periodic check.
         if (isManualOverride) return
         val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+        if (isFrameInactive != true) {
+            // Pick up display changes made while the settings screen was open
+            applyDeviceDisplaySettings(prefs)
+        }
         if (prefs.getBoolean("activeTimes", false)) {
             checkActiveTime()
         } else if (isFrameInactive != false) {
@@ -1355,10 +1452,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        // No need to keep reading the light sensor while the frame is not visible
+        stopLightSensor()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         rcpServer.stop()
         stopVideo()
+        stopLightSensor()
         unregisterReceiver(screenStateReceiver)
         handler.removeCallbacksAndMessages(null)
     }

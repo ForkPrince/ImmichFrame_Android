@@ -12,6 +12,8 @@ constraintlayout = "2.2.1"
 retrofit = "3.0.0"
 nanohttpd = "2.3.1"
 preference = "1.2.1"
+junit = "4.13.2"
+robolectric = "4.14.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -30,6 +32,8 @@ retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "retrofit
 retrofitgson = { module = "com.squareup.retrofit2:converter-gson", version.ref = "retrofit" }
 nanohttpd = { module = "org.nanohttpd:nanohttpd", version.ref = "nanohttpd" }
 androidx-preference = { group = "androidx.preference", name = "preference", version.ref = "preference" }
+junit = { module = "junit:junit", version.ref = "junit" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

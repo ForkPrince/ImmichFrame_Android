@@ -58,6 +58,11 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
 }
 
 dependencies {
@@ -78,4 +83,7 @@ dependencies {
     implementation(libs.retrofitgson)
     implementation(libs.nanohttpd)
     implementation(libs.androidx.preference)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
 }

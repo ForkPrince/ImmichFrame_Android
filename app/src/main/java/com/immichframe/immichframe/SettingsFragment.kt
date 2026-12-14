@@ -4,19 +4,28 @@ import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorManager
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
 import android.provider.Settings
 import android.text.InputType
 import android.widget.Toast
 import androidx.preference.EditTextPreference
+import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceManager
+import androidx.preference.SeekBarPreference
 import androidx.preference.SwitchPreferenceCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.text.DateFormatSymbols
 import java.util.Locale
 
@@ -115,6 +124,8 @@ class SettingsFragment : PreferenceFragmentCompat() {
         }
 
 
+        setupDeviceSettings()
+
         val btnClose = findPreference<Preference>("closeSettings")
         btnClose?.setOnPreferenceClickListener {
             val url = PreferenceManager.getDefaultSharedPreferences(requireContext())
@@ -208,6 +219,131 @@ class SettingsFragment : PreferenceFragmentCompat() {
             "Enabled — the frame can turn off the screen and sleep the device. Tap to disable."
         } else {
             "Allow the frame to turn off the screen and sleep the device during inactive hours"
+        }
+    }
+
+    // --- Device settings ---------------------------------------------------
+
+    private fun setupDeviceSettings() {
+        val context = requireContext()
+        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+
+        findPreference<SeekBarPreference>("screenBrightness")?.apply {
+            value = prefs.getInt("screenBrightness", 0)
+            summary = brightnessSummary(value)
+            setOnPreferenceChangeListener { pref, newValue ->
+                pref.summary = brightnessSummary(newValue as Int)
+                true
+            }
+        }
+
+        // Light-sensor automatic brightness, only offered when the device has a sensor
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val autoBrightness = findPreference<SwitchPreferenceCompat>("autoBrightness")
+        val brightnessPref = findPreference<SeekBarPreference>("screenBrightness")
+        if (sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT) == null) {
+            autoBrightness?.isVisible = false
+        }
+        brightnessPref?.isEnabled = autoBrightness?.isChecked != true
+        autoBrightness?.setOnPreferenceChangeListener { _, newValue ->
+            brightnessPref?.isEnabled = !(newValue as Boolean)
+            true
+        }
+
+        findPreference<ListPreference>("screenOrientation")?.apply {
+            summary = entry ?: entries.firstOrNull()
+        }
+
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        findPreference<SeekBarPreference>("mediaVolume")?.apply {
+            val maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            if (maxVolume > 0) {
+                value = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / maxVolume
+            }
+            setOnPreferenceChangeListener { _, newValue ->
+                val percent = newValue as Int
+                runCatching {
+                    audioManager.setStreamVolume(
+                        AudioManager.STREAM_MUSIC,
+                        maxVolume * percent / 100,
+                        0
+                    )
+                }
+                true
+            }
+        }
+
+        openSettingsPreference("openDisplaySettings", Settings.ACTION_DISPLAY_SETTINGS)
+        openSettingsPreference("openSoundSettings", Settings.ACTION_SOUND_SETTINGS)
+        openSettingsPreference("openDateTimeSettings", Settings.ACTION_DATE_SETTINGS)
+        openSettingsPreference("openLanguageSettings", Settings.ACTION_LOCALE_SETTINGS)
+        openSettingsPreference("openWifiSettings", Settings.ACTION_WIFI_SETTINGS)
+
+        setupDeviceInfo()
+    }
+
+    private fun openSettingsPreference(key: String, action: String) {
+        findPreference<Preference>(key)?.setOnPreferenceClickListener {
+            try {
+                startActivity(Intent(action))
+            } catch (_: Exception) {
+                Toast.makeText(requireContext(), "Not available on this device", Toast.LENGTH_SHORT)
+                    .show()
+            }
+            true
+        }
+    }
+
+    private fun brightnessSummary(value: Int): String =
+        if (value == 0) "System default" else "$value%"
+
+    private fun setupDeviceInfo() {
+        val context = requireContext()
+        val metrics = resources.displayMetrics
+        val versionName = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+
+        findPreference<Preference>("deviceModel")?.summary =
+            "${Build.MANUFACTURER} ${Build.MODEL}"
+        findPreference<Preference>("androidVersion")?.summary =
+            "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+        findPreference<Preference>("appVersion")?.summary = versionName
+        findPreference<Preference>("screenResolution")?.summary =
+            "${metrics.widthPixels} × ${metrics.heightPixels}"
+        findPreference<Preference>("storageInfo")?.summary = storageSummary()
+        findPreference<Preference>("ipAddress")?.summary = ipAddress()
+    }
+
+    private fun storageSummary(): String {
+        return try {
+            val stat = StatFs(Environment.getDataDirectory().path)
+            "${formatBytes(stat.availableBytes)} free of ${formatBytes(stat.totalBytes)}"
+        } catch (_: Exception) {
+            "Unknown"
+        }
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        val units = arrayOf("B", "KB", "MB", "GB", "TB")
+        var value = bytes.toDouble()
+        var unit = 0
+        while (value >= 1024 && unit < units.lastIndex) {
+            value /= 1024
+            unit++
+        }
+        return String.format(Locale.getDefault(), "%.1f %s", value, units[unit])
+    }
+
+    private fun ipAddress(): String {
+        return try {
+            NetworkInterface.getNetworkInterfaces().toList()
+                .flatMap { it.inetAddresses.toList() }
+                .filterIsInstance<Inet4Address>()
+                .firstOrNull { !it.isLoopbackAddress }
+                ?.hostAddress ?: "Not connected"
+        } catch (_: Exception) {
+            "Unknown"
         }
     }
 }

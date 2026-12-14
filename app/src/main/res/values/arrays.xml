@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="screen_orientation_entries">
+        <item>Automatic</item>
+        <item>Landscape</item>
+        <item>Portrait</item>
+        <item>Reverse landscape</item>
+        <item>Reverse portrait</item>
+        <item>Sensor landscape</item>
+        <item>Sensor (auto-rotate)</item>
+    </string-array>
+    <string-array name="screen_orientation_values">
+        <item>auto</item>
+        <item>landscape</item>
+        <item>portrait</item>
+        <item>reverseLandscape</item>
+        <item>reversePortrait</item>
+        <item>sensorLandscape</item>
+        <item>fullSensor</item>
+    </string-array>
+</resources>

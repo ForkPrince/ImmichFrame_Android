@@ -1,4 +1,5 @@
-<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <PreferenceCategory android:title="Connection Settings">
         <EditTextPreference
@@ -31,6 +32,109 @@
             android:title="Lock access to these settings?" />
     </PreferenceCategory>
 
+    <PreferenceScreen
+        android:key="device_settings"
+        android:summary="Display, sound, date &amp; time, language, network, device info"
+        android:title="Device Settings">
+
+        <PreferenceCategory android:title="Display">
+            <SeekBarPreference
+                android:defaultValue="0"
+                android:key="screenBrightness"
+                android:max="100"
+                android:title="Screen Brightness"
+                app:min="0"
+                app:showSeekBarValue="true" />
+            <SwitchPreferenceCompat
+                android:defaultValue="false"
+                android:key="autoBrightness"
+                android:title="Automatic Brightness (light sensor)" />
+            <SwitchPreferenceCompat
+                android:defaultValue="true"
+                android:key="keepScreenOn"
+                android:title="Keep Screen On" />
+            <ListPreference
+                android:defaultValue="auto"
+                android:entries="@array/screen_orientation_entries"
+                android:entryValues="@array/screen_orientation_values"
+                android:key="screenOrientation"
+                android:summary="%s"
+                android:title="Screen Orientation" />
+            <Preference
+                android:key="openDisplaySettings"
+                android:summary="Brightness, sleep timeout and other Android display options"
+                android:title="Display Settings" />
+        </PreferenceCategory>
+
+        <PreferenceCategory android:title="Sound">
+            <SeekBarPreference
+                android:key="mediaVolume"
+                android:max="100"
+                android:title="Media Volume"
+                app:min="0"
+                app:showSeekBarValue="true" />
+            <Preference
+                android:key="openSoundSettings"
+                android:summary="Volume, touch sounds and other Android sound options"
+                android:title="Sound Settings" />
+        </PreferenceCategory>
+
+        <PreferenceCategory android:title="Date &amp; Time">
+            <Preference
+                android:key="openDateTimeSettings"
+                android:summary="Set the date, time, time zone and 24-hour format"
+                android:title="Date &amp; Time Settings" />
+        </PreferenceCategory>
+
+        <PreferenceCategory android:title="Language">
+            <Preference
+                android:key="openLanguageSettings"
+                android:summary="Change the system language"
+                android:title="Language" />
+        </PreferenceCategory>
+
+        <PreferenceCategory android:title="Network">
+            <Preference
+                android:key="openWifiSettings"
+                android:summary="Connect the frame to Wi-Fi"
+                android:title="Wi-Fi Settings" />
+        </PreferenceCategory>
+
+        <PreferenceCategory android:title="System">
+            <Preference
+                android:defaultValue=""
+                android:key="androidSettings"
+                android:title="Launch Android Settings" />
+        </PreferenceCategory>
+
+        <PreferenceCategory android:title="Device Info">
+            <Preference
+                android:key="deviceModel"
+                android:selectable="false"
+                android:title="Model" />
+            <Preference
+                android:key="androidVersion"
+                android:selectable="false"
+                android:title="Android Version" />
+            <Preference
+                android:key="appVersion"
+                android:selectable="false"
+                android:title="App Version" />
+            <Preference
+                android:key="screenResolution"
+                android:selectable="false"
+                android:title="Screen Resolution" />
+            <Preference
+                android:key="storageInfo"
+                android:selectable="false"
+                android:title="Storage" />
+            <Preference
+                android:key="ipAddress"
+                android:selectable="false"
+                android:title="IP Address" />
+        </PreferenceCategory>
+    </PreferenceScreen>
+
     <PreferenceCategory android:title="Active Times">
         <SwitchPreferenceCompat
             android:defaultValue="false"
@@ -46,13 +150,6 @@
             android:key="active_schedule_admin"
             android:summary="Allow the frame to turn off the screen and sleep the device during inactive hours"
             android:title="Enable Screen-Off Permission" />
-    </PreferenceCategory>
-
-    <PreferenceCategory android:title="Android Settings">
-        <Preference
-            android:defaultValue=""
-            android:key="androidSettings"
-            android:title="Launch Android Settings" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="Interactions">

@@ -17,8 +17,15 @@ import java.security.MessageDigest
  * download), which keeps 100 pictures to a few tens of megabytes. The newest
  * [maxEntries] entries are kept; showing a cached picture never writes it back.
  */
-class ImageCache(context: Context, private val maxEntries: Int = 100) {
-    private val dir = File(context.cacheDir, "image_history")
+class ImageCache(
+    private val dir: File,
+    private val maxEntries: Int = 100
+) {
+    constructor(context: Context, maxEntries: Int = 100) : this(
+        File(context.cacheDir, "image_history"),
+        maxEntries
+    )
+
     private val gson = Gson()
     private val lock = Any()
 
@@ -34,7 +41,16 @@ class ImageCache(context: Context, private val maxEntries: Int = 100) {
             if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)) return
             out.toByteArray()
         }
-        val hash = MessageDigest.getInstance("MD5").digest(bytes)
+        saveJpeg(bytes, thumbHashBase64, photoDate, imageLocation)
+    }
+
+    internal fun saveJpeg(
+        jpeg: ByteArray,
+        thumbHashBase64: String,
+        photoDate: String,
+        imageLocation: String
+    ) {
+        val hash = MessageDigest.getInstance("MD5").digest(jpeg)
             .joinToString("") { "%02x".format(it) }
 
         synchronized(lock) {
@@ -42,7 +58,7 @@ class ImageCache(context: Context, private val maxEntries: Int = 100) {
             // Showing an old picture again moves it to the front instead of duplicating it
             dir.listFiles { file -> file.name.endsWith("_$hash.json") }?.forEach { it.delete() }
             val response = Helpers.ImageResponse(
-                randomImageBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP),
+                randomImageBase64 = Base64.encodeToString(jpeg, Base64.NO_WRAP),
                 thumbHashImageBase64 = thumbHashBase64,
                 photoDate = photoDate,
                 imageLocation = imageLocation,
@@ -71,7 +87,15 @@ class ImageCache(context: Context, private val maxEntries: Int = 100) {
         val file = candidates.random()
         try {
             val response = gson.fromJson(file.readText(), Helpers.ImageResponse::class.java)
-            if (response == null) null else CachedImage(response, file.name)
+            if (response == null ||
+                response.randomImageBase64.isNullOrEmpty() ||
+                response.thumbHashImageBase64.isNullOrEmpty()
+            ) {
+                file.delete()
+                null
+            } else {
+                CachedImage(response, file.name)
+            }
         } catch (e: Exception) {
             Log.w("ImageCache", "Failed to read cached image: ${e.message}")
             file.delete()

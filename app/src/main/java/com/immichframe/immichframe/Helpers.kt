@@ -309,9 +309,19 @@ object Helpers {
         val json = PreferenceManager.getDefaultSharedPreferences(context)
             .getString(CACHED_SETTINGS_KEY, null) ?: return null
         return try {
-            // interval is required and positive, so it also rejects settings cached by
-            // an incompatible older version of the app
-            Gson().fromJson(json, ServerSettings::class.java)?.takeIf { it.interval > 0 }
+            val settings = Gson().fromJson(json, ServerSettings::class.java)
+            // interval is required and positive, and the clock formats are passed
+            // straight to SimpleDateFormat; reject settings cached by an
+            // incompatible older version of the app
+            if (settings == null ||
+                settings.interval <= 0 ||
+                settings.clockFormat.isNullOrBlank() ||
+                settings.photoDateFormat.isNullOrBlank()
+            ) {
+                null
+            } else {
+                settings
+            }
         } catch (_: Exception) {
             null
         }
