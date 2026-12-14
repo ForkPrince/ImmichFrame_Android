@@ -159,6 +159,21 @@
             android:title="Enable Screen-Off Permission" />
     </PreferenceCategory>
 
+    <PreferenceCategory android:title="Power">
+        <Preference
+            android:key="powerScreenOff"
+            android:summary="Turn the display off now"
+            android:title="Turn Screen Off" />
+        <Preference
+            android:key="powerRestartApp"
+            android:summary="Restart ImmichFrame"
+            android:title="Restart App" />
+        <Preference
+            android:key="powerReboot"
+            android:summary="Reboot the frame device (needs system permissions)"
+            android:title="Reboot Device" />
+    </PreferenceCategory>
+
     <PreferenceCategory android:title="Interactions">
         <Preference
             android:key="interactions"

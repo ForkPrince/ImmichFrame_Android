@@ -1,16 +1,26 @@
 package com.immichframe.immichframe
 
+import android.provider.Settings
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSettings
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SettingsActivityTest {
+
+    @After
+    fun tearDown() {
+        ShadowSettings.setCanDrawOverlays(false)
+    }
 
     @Test
     fun settingsActivity_opensAndWiresDeviceSettings() {
@@ -45,8 +55,59 @@ class SettingsActivityTest {
         activity.supportFragmentManager.executePendingTransactions()
 
         val subScreen = activity.supportFragmentManager
-            .findFragmentById(android.R.id.content) as SettingsFragment
+            .findFragmentById(R.id.settingsContent) as SettingsFragment
         assertEquals("device_settings", subScreen.preferenceScreen?.key)
+
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun deviceSettings_backReturnsToRoot() {
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        val activity = controller.get()
+        activity.supportFragmentManager.executePendingTransactions()
+
+        val root = activity.supportFragmentManager.fragments
+            .filterIsInstance<SettingsFragment>()
+            .first()
+        val deviceSettings = root.findPreference<androidx.preference.PreferenceScreen>("device_settings")
+        assertNotNull(deviceSettings)
+
+        activity.onPreferenceStartScreen(root, deviceSettings!!)
+        activity.supportFragmentManager.executePendingTransactions()
+        activity.onBackPressedDispatcher.onBackPressed()
+        activity.supportFragmentManager.executePendingTransactions()
+
+        val backAtRoot = activity.supportFragmentManager
+            .findFragmentById(R.id.settingsContent) as SettingsFragment
+        assertNull(backAtRoot.preferenceScreen?.key)
+
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun showReturnOverlay_withoutPermission_requestsOverlayPermission() {
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        val activity = controller.get()
+
+        activity.showReturnOverlay()
+
+        val started = Shadows.shadowOf(activity).nextStartedActivity
+        assertNotNull(started)
+        assertEquals(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, started.action)
+
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun showReturnOverlay_withPermission_doesNotLeaveTheApp() {
+        ShadowSettings.setCanDrawOverlays(true)
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        val activity = controller.get()
+
+        activity.showReturnOverlay()
+
+        assertNull(Shadows.shadowOf(activity).nextStartedActivity)
 
         controller.pause().stop().destroy()
     }

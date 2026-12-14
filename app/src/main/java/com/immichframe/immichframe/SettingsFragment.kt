@@ -1,5 +1,6 @@
 package com.immichframe.immichframe
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.Context
@@ -12,6 +13,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.StatFs
 import android.provider.Settings
 import android.text.InputType
@@ -92,14 +94,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
                     .setNegativeButton("Keep", null)
                     .show()
             } else {
-                val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-                    putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component)
-                    putExtra(
-                        DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                        getString(R.string.device_admin_description),
-                    )
-                }
-                startActivity(intent)
+                requestDeviceAdmin()
             }
             true
         }
@@ -126,6 +121,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
 
         setupDeviceSettings()
+        setupPowerOptions()
 
         val btnClose = findPreference<Preference>("closeSettings")
         btnClose?.setOnPreferenceClickListener {
@@ -159,6 +155,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
             }
 
             // Launch Android settings
+            (activity as? SettingsActivity)?.showReturnOverlay()
             val intent = Intent(Settings.ACTION_SETTINGS)
             startActivity(intent)
 
@@ -285,6 +282,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
     private fun openSettingsPreference(key: String, action: String) {
         findPreference<Preference>(key)?.setOnPreferenceClickListener {
+            (activity as? SettingsActivity)?.showReturnOverlay()
             try {
                 startActivity(Intent(action))
             } catch (_: Exception) {
@@ -346,5 +344,84 @@ class SettingsFragment : PreferenceFragmentCompat() {
         } catch (_: Exception) {
             "Unknown"
         }
+    }
+
+    // --- Power options -----------------------------------------------------
+
+    private fun setupPowerOptions() {
+        findPreference<Preference>("powerScreenOff")?.setOnPreferenceClickListener {
+            val context = requireContext()
+            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+            val component = FrameDeviceAdminReceiver.componentName(context)
+            if (dpm.isAdminActive(component)) {
+                try {
+                    dpm.lockNow()
+                } catch (_: SecurityException) {
+                    Toast.makeText(context, "Unable to turn the screen off", Toast.LENGTH_SHORT)
+                        .show()
+                }
+            } else {
+                Toast.makeText(
+                    context,
+                    "Enable the Screen-Off Permission first",
+                    Toast.LENGTH_LONG
+                ).show()
+                requestDeviceAdmin()
+            }
+            true
+        }
+
+        findPreference<Preference>("powerRestartApp")?.setOnPreferenceClickListener {
+            val context = requireContext()
+            val intent = Intent(context, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }
+
+        findPreference<Preference>("powerReboot")?.setOnPreferenceClickListener {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Reboot device?")
+                .setMessage("The frame will restart if this app has the required system permissions.")
+                .setPositiveButton("Reboot") { _, _ -> rebootDevice() }
+                .setNegativeButton("Cancel", null)
+                .show()
+            true
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun rebootDevice() {
+        val context = requireContext()
+        try {
+            val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+            val component = FrameDeviceAdminReceiver.componentName(context)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                dpm.isDeviceOwnerApp(context.packageName)
+            ) {
+                dpm.reboot(component)
+            } else {
+                (context.getSystemService(Context.POWER_SERVICE) as PowerManager).reboot(null)
+            }
+        } catch (_: SecurityException) {
+            Toast.makeText(
+                context,
+                "Reboot needs system permissions on this device",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun requestDeviceAdmin() {
+        val component = FrameDeviceAdminReceiver.componentName(requireContext())
+        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component)
+            putExtra(
+                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                getString(R.string.device_admin_description),
+            )
+        }
+        startActivity(intent)
     }
 }

@@ -26,7 +26,8 @@ class SettingsPreferencesTest {
             "openSoundSettings", "openDateTimeSettings", "openLanguageSettings",
             "openWifiSettings", "androidSettings", "deviceModel", "androidVersion", "appVersion",
             "screenResolution", "storageInfo", "ipAddress", "activeTimes",
-            "active_schedule_edit", "active_schedule_admin", "closeSettings"
+            "active_schedule_edit", "active_schedule_admin", "powerScreenOff",
+            "powerRestartApp", "powerReboot", "closeSettings"
         )
         for (key in expectedKeys) {
             assertNotNull("Missing preference: $key", screen.findPreference(key))
