@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.util.Base64
+import android.text.style.ImageSpan
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.DrawableCompat
@@ -127,6 +128,66 @@ object Helpers {
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         drawable.draw(Canvas(bitmap))
         return bitmap
+    }
+
+    /**
+     * The server joins location parts with bare commas ("City,State,Country");
+     * add a space after each comma for display, like the web UI does.
+     */
+    fun formatLocation(location: String): String =
+        location.split(',').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
+
+    /**
+     * Local fallback icon for OpenWeatherMap icon ids ("01d", "10n", ...), used
+     * when the server's weather icon URL is not configured or cannot be loaded.
+     */
+    @DrawableRes
+    fun weatherIconFor(iconId: String?): Int? {
+        val id = iconId?.split(',')?.firstOrNull()?.trim().orEmpty()
+        if (id.length < 2) return null
+        val night = id.endsWith("n", ignoreCase = true)
+        return when (id.take(2)) {
+            "01" -> if (night) R.drawable.ic_weather_night else R.drawable.ic_weather_sunny
+            "02" -> if (night) {
+                R.drawable.ic_weather_night_partly_cloudy
+            } else {
+                R.drawable.ic_weather_partly_cloudy
+            }
+            "03", "04" -> R.drawable.ic_weather_cloudy
+            "09" -> R.drawable.ic_weather_rainy
+            "10" -> R.drawable.ic_weather_pouring
+            "11" -> R.drawable.ic_weather_lightning
+            "13" -> R.drawable.ic_weather_snowy
+            "50" -> R.drawable.ic_weather_fog
+            else -> null
+        }
+    }
+
+    /**
+     * ImageSpan that centers the drawable on the text's visual middle instead of
+     * putting it on the baseline, so inline icons line up with the text.
+     */
+    class CenteredImageSpan(context: Context, bitmap: Bitmap) :
+        ImageSpan(context, bitmap, ImageSpan.ALIGN_BASELINE) {
+        override fun draw(
+            canvas: Canvas,
+            text: CharSequence?,
+            start: Int,
+            end: Int,
+            x: Float,
+            top: Int,
+            y: Int,
+            bottom: Int,
+            paint: Paint
+        ) {
+            val drawable = drawable
+            val metrics = paint.fontMetricsInt
+            val centerY = y + (metrics.ascent + metrics.descent) / 2f
+            canvas.save()
+            canvas.translate(x, centerY - drawable.bounds.height() / 2f)
+            drawable.draw(canvas)
+            canvas.restore()
+        }
     }
 
     data class ImageResponse(

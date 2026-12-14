@@ -14,7 +14,6 @@ import android.os.PowerManager
 import android.service.dreams.DreamService
 import android.text.SpannableStringBuilder
 import android.text.Spanned
-import android.text.style.ImageSpan
 import android.text.style.RelativeSizeSpan
 import android.util.Log
 import android.view.KeyEvent
@@ -314,7 +313,7 @@ class ScreenSaverService : DreamService() {
         if (serverSettings.showImageLocation && photoLocation.isNotEmpty()) {
             if (text.isNotEmpty()) text.append('\n')
             appendIcon(text, R.drawable.ic_map_marker, iconSize, color)
-            text.append(' ').append(photoLocation)
+            text.append(' ').append(Helpers.formatLocation(photoLocation))
         }
         txtPhotoInfo.text = text
     }
@@ -329,7 +328,7 @@ class ScreenSaverService : DreamService() {
         val start = text.length
         text.append('\uFFFC')
         text.setSpan(
-            ImageSpan(this, bitmap, ImageSpan.ALIGN_BASELINE),
+            Helpers.CenteredImageSpan(this, bitmap),
             start,
             start + 1,
             Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
@@ -384,25 +383,26 @@ class ScreenSaverService : DreamService() {
     }
 
     private fun appendWeatherIcon(text: SpannableStringBuilder) {
-        val icon = weatherIcon
-        if (icon == null) {
-            text.append(' ')
-            return
-        }
         val size = (txtDateTime.textSize * 1.2f).toInt().coerceAtLeast(1)
-        if (weatherIconScaled == null || weatherIconScaledSize != size) {
-            weatherIconScaled = Bitmap.createScaledBitmap(icon, size, size, true)
-            weatherIconScaledSize = size
+        val bitmap = weatherIcon?.let { icon ->
+            if (weatherIconScaled == null || weatherIconScaledSize != size) {
+                weatherIconScaled = Bitmap.createScaledBitmap(icon, size, size, true)
+                weatherIconScaledSize = size
+            }
+            weatherIconScaled
+        } ?: Helpers.weatherIconFor(currentWeather?.iconId)?.let { iconRes ->
+            Helpers.drawableToBitmap(this, iconRes, size, txtDateTime.currentTextColor)
         }
-        val scaled = weatherIconScaled ?: return
-        val start = text.length
-        text.append('\uFFFC')
-        text.setSpan(
-            ImageSpan(this, scaled, ImageSpan.ALIGN_BASELINE),
-            start,
-            start + 1,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-        )
+        if (bitmap != null) {
+            val start = text.length
+            text.append('\uFFFC')
+            text.setSpan(
+                Helpers.CenteredImageSpan(this, bitmap),
+                start,
+                start + 1,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
         text.append(' ')
     }
 
@@ -506,10 +506,17 @@ class ScreenSaverService : DreamService() {
      * (the same one the web UI uses, with {IconId} replaced).
      */
     private fun loadWeatherIcon(iconId: String?) {
-        val template = serverSettings.weatherIconUrl
         val primaryIconId = iconId?.split(',')?.firstOrNull()?.trim().orEmpty()
-        if (template.isNullOrBlank() || primaryIconId.isEmpty()) return
+        if (primaryIconId.isEmpty()) return
         if (primaryIconId == weatherIconId && weatherIcon != null) return
+        // New icon (or a retry): drop the old bitmap so the local fallback shows
+        // until - and unless - the remote icon finishes loading.
+        weatherIconId = primaryIconId
+        weatherIcon = null
+        weatherIconScaled = null
+
+        val template = serverSettings.weatherIconUrl
+        if (template.isNullOrBlank()) return
         val iconUrl = template.replace("{IconId}", Uri.encode(primaryIconId))
         CoroutineScope(Dispatchers.IO).launch {
             val bitmap = try {
@@ -527,8 +534,8 @@ class ScreenSaverService : DreamService() {
             }
             if (bitmap != null) {
                 withContext(Dispatchers.Main) {
+                    if (weatherIconId != primaryIconId) return@withContext
                     weatherIcon = bitmap
-                    weatherIconId = primaryIconId
                     weatherIconScaled = null
                     updateDateTimeWeather()
                 }
