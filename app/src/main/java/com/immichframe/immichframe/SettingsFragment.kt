@@ -110,8 +110,9 @@ class SettingsFragment : PreferenceFragmentCompat() {
                 MaterialAlertDialogBuilder(requireContext())
                     .setTitle("Confirm Action")
                     .setMessage(
-                        "This will disable access to the settings screen, the only way back is via RPC commands (or uninstall/reinstall).\n" +
-                                "Are you absolutely sure?"
+                        "Swipe access to these settings will be disabled.\n" +
+                                "To reopen them, long-press the frame screen for 2 seconds (a remote's ⬆️ key and the RPC command also work).\n" +
+                                "Are you sure?"
                     )
                     .setPositiveButton("Yes", null) // Proceed
                     .setNegativeButton("No") { dialog, _ ->

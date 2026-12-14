@@ -15,15 +15,15 @@
 
     <PreferenceCategory android:title="Display Options">
         <SwitchPreferenceCompat
-            android:defaultValue="true"
+            android:defaultValue="false"
             android:key="useWebView"
             android:title="Use WebView?" />
         <SwitchPreferenceCompat
-            android:defaultValue="false"
+            android:defaultValue="true"
             android:key="blurredBackground"
             android:title="Blurred Background?" />
         <SwitchPreferenceCompat
-            android:defaultValue="false"
+            android:defaultValue="true"
             android:key="showCurrentDate"
             android:title="Show Current Date?" />
         <SwitchPreferenceCompat
@@ -53,6 +53,13 @@
                 android:defaultValue="true"
                 android:key="keepScreenOn"
                 android:title="Keep Screen On" />
+            <SeekBarPreference
+                android:defaultValue="100"
+                android:key="textSizePercent"
+                android:max="200"
+                android:title="Text Size"
+                app:min="50"
+                app:showSeekBarValue="true" />
             <ListPreference
                 android:defaultValue="auto"
                 android:entries="@array/screen_orientation_entries"
@@ -156,7 +163,7 @@
         <Preference
             android:key="interactions"
             android:selectable="false"
-            android:summary="⬆️ Open Settings\n🆗 Play/Pause\n⬅️ Previous Image\n➡️ Next Image\n👇 Open Settings (swipe)" />
+            android:summary="⬆️ Open Settings\n🆗 Play/Pause\n⬅️ Previous Image\n➡️ Next Image\n👇 Open Settings (swipe)\n✊ Open Settings (long-press, when locked)" />
     </PreferenceCategory>
 
     <Preference

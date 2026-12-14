@@ -33,7 +33,9 @@ import android.media.MediaPlayer
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -63,6 +65,7 @@ import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlinx.coroutines.*
 import androidx.lifecycle.lifecycleScope
@@ -112,6 +115,12 @@ class MainActivity : AppCompatActivity() {
 
         override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
     }
+    // Long-press on the frame reopens settings while the settings lock is on,
+    // for touch devices without a remote
+    private var settingsLockActive = false
+    private var lockTouchStartX = 0f
+    private var lockTouchStartY = 0f
+    private val lockUnlockRunnable = Runnable { settingsAction() }
     // Native video: upcoming assets from api/Asset decide when a video slot comes up
     private val assetQueue = ArrayDeque<Helpers.AssetSummary>()
     private var serverBaseUrl = ""
@@ -826,10 +835,11 @@ class MainActivity : AppCompatActivity() {
         blurredBackground = prefs.getBoolean("blurredBackground", true)
         showCurrentDate = prefs.getBoolean("showCurrentDate", true)
         var savedUrl = prefs.getString("webview_url", "") ?: ""
-        useWebView = prefs.getBoolean("useWebView", true)
+        useWebView = prefs.getBoolean("useWebView", false)
         val authSecret = prefs.getString("authSecret", "") ?: ""
         val settingsLock = prefs.getBoolean("settingsLock", false)
         val activeTimes = prefs.getBoolean("activeTimes", false)
+        settingsLockActive = settingsLock
 
         // Guard: Exit immediately if the URL hasn't been set yet
         if (savedUrl.isBlank()) {
@@ -965,6 +975,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onSettingsLoaded() {
+        val textSizePercent = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+            .getInt("textSizePercent", 100)
         if (serverSettings.imageFill) {
             imageView1.scaleType = ImageView.ScaleType.CENTER_CROP
             imageView2.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -975,7 +987,7 @@ class MainActivity : AppCompatActivity() {
         if (serverSettings.showPhotoDate || serverSettings.showImageLocation) {
             txtPhotoInfo.visibility = View.VISIBLE
             txtPhotoInfo.textSize =
-                Helpers.cssFontSizeToSp(serverSettings.baseFontSize, this)
+                Helpers.scaledFontSizeSp(serverSettings.baseFontSize, this, textSizePercent)
             if (serverSettings.primaryColor != null) {
                 txtPhotoInfo.setTextColor(
                     runCatching { serverSettings.primaryColor!!.toColorInt() }
@@ -987,7 +999,8 @@ class MainActivity : AppCompatActivity() {
         }
         if (serverSettings.showClock) {
             txtDateTime.visibility = View.VISIBLE
-            txtDateTime.textSize = Helpers.cssFontSizeToSp(serverSettings.baseFontSize, this)
+            txtDateTime.textSize =
+                Helpers.scaledFontSizeSp(serverSettings.baseFontSize, this, textSizePercent)
             if (serverSettings.primaryColor != null) {
                 txtDateTime.setTextColor(
                     runCatching { serverSettings.primaryColor!!.toColorInt() }
@@ -1151,6 +1164,30 @@ class MainActivity : AppCompatActivity() {
         val lp = window.attributes
         lp.screenBrightness = fraction.coerceIn(0.05f, 1f)
         window.attributes = lp
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (settingsLockActive) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lockTouchStartX = ev.x
+                    lockTouchStartY = ev.y
+                    handler.removeCallbacks(lockUnlockRunnable)
+                    handler.postDelayed(lockUnlockRunnable, 2000L)
+                }
+
+                MotionEvent.ACTION_MOVE -> {
+                    val slop = ViewConfiguration.get(this).scaledTouchSlop * 2
+                    if (abs(ev.x - lockTouchStartX) > slop || abs(ev.y - lockTouchStartY) > slop) {
+                        handler.removeCallbacks(lockUnlockRunnable)
+                    }
+                }
+
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                    handler.removeCallbacks(lockUnlockRunnable)
+            }
+        }
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -1438,6 +1475,8 @@ class MainActivity : AppCompatActivity() {
         // next periodic check.
         if (isManualOverride) return
         val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+        settingsLockActive = prefs.getBoolean("settingsLock", false)
+        swipeRefreshLayout.isEnabled = !settingsLockActive
         if (isFrameInactive != true) {
             // Pick up display changes made while the settings screen was open
             applyDeviceDisplaySettings(prefs)

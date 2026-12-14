@@ -22,9 +22,9 @@ class SettingsPreferencesTest {
         val expectedKeys = listOf(
             "webview_url", "authSecret", "useWebView", "blurredBackground", "showCurrentDate",
             "settingsLock", "screenBrightness", "autoBrightness", "keepScreenOn",
-            "screenOrientation", "openDisplaySettings", "mediaVolume", "openSoundSettings",
-            "openDateTimeSettings", "openLanguageSettings", "openWifiSettings",
-            "androidSettings", "deviceModel", "androidVersion", "appVersion",
+            "textSizePercent", "screenOrientation", "openDisplaySettings", "mediaVolume",
+            "openSoundSettings", "openDateTimeSettings", "openLanguageSettings",
+            "openWifiSettings", "androidSettings", "deviceModel", "androidVersion", "appVersion",
             "screenResolution", "storageInfo", "ipAddress", "activeTimes",
             "active_schedule_edit", "active_schedule_admin", "closeSettings"
         )

@@ -600,7 +600,7 @@ class ScreenSaverService : DreamService() {
         blurredBackground = prefs.getBoolean("blurredBackground", true)
         showCurrentDate = prefs.getBoolean("showCurrentDate", true)
         var savedUrl = prefs.getString("webview_url", "") ?: ""
-        useWebView = prefs.getBoolean("useWebView", true)
+        useWebView = prefs.getBoolean("useWebView", false)
         val authSecret = prefs.getString("authSecret", "") ?: ""
 
         webView.visibility = if (useWebView) View.VISIBLE else View.GONE
@@ -698,6 +698,8 @@ class ScreenSaverService : DreamService() {
     }
 
     private fun onSettingsLoaded() {
+        val textSizePercent = PreferenceManager.getDefaultSharedPreferences(applicationContext)
+            .getInt("textSizePercent", 100)
         if (serverSettings.imageFill){
             imageView1.scaleType = ImageView.ScaleType.CENTER_CROP
             imageView2.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -709,7 +711,7 @@ class ScreenSaverService : DreamService() {
         if (serverSettings.showPhotoDate || serverSettings.showImageLocation) {
             txtPhotoInfo.visibility = View.VISIBLE
             txtPhotoInfo.textSize =
-                Helpers.cssFontSizeToSp(serverSettings.baseFontSize, this)
+                Helpers.scaledFontSizeSp(serverSettings.baseFontSize, this, textSizePercent)
             if (serverSettings.primaryColor != null) {
                 txtPhotoInfo.setTextColor(
                     runCatching { serverSettings.primaryColor!!.toColorInt() }
@@ -723,7 +725,8 @@ class ScreenSaverService : DreamService() {
         }
         if (serverSettings.showClock) {
             txtDateTime.visibility = View.VISIBLE
-            txtDateTime.textSize = Helpers.cssFontSizeToSp(serverSettings.baseFontSize, this)
+            txtDateTime.textSize =
+                Helpers.scaledFontSizeSp(serverSettings.baseFontSize, this, textSizePercent)
             if (serverSettings.primaryColor != null) {
                 txtDateTime.setTextColor(
                     runCatching { serverSettings.primaryColor!!.toColorInt() }

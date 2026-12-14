@@ -64,6 +64,13 @@ object Helpers {
         }
     }
 
+    /**
+     * Converts the server's CSS font size and applies the user's text-size
+     * percentage from Device Settings (50-200, 100 = unchanged).
+     */
+    fun scaledFontSizeSp(cssSize: String?, context: Context, scalePercent: Int): Float =
+        cssFontSizeToSp(cssSize, context) * (scalePercent.coerceIn(50, 200) / 100f)
+
     fun mergeImages(leftImage: Bitmap, rightImage: Bitmap, lineColor: Int): Bitmap {
         val lineWidth = 10
         val targetHeight = maxOf(leftImage.height, rightImage.height) // Use max height
