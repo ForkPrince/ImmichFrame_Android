@@ -160,6 +160,25 @@ class MainActivity : AppCompatActivity() {
             handler.postDelayed(this, 30000)
         }
     }
+    // While the frame starts from the offline cache, poll for the server and
+    // switch back to live content as soon as it answers.
+    private var offlineMode = false
+    private val serverCheckRunnable: Runnable = object : Runnable {
+        override fun run() {
+            if (!offlineMode || useWebView) return
+            CoroutineScope(Dispatchers.IO).launch {
+                val reachable = Helpers.isServerReachable(serverBaseUrl)
+                withContext(Dispatchers.Main) {
+                    if (!offlineMode) return@withContext
+                    if (reachable) {
+                        refreshServerSettings()
+                    } else {
+                        handler.postDelayed(serverCheckRunnable, 15000)
+                    }
+                }
+            }
+        }
+    }
     private var isFrameInactive: Boolean? = null
     private var isManualOverride = false
     private val screenStateReceiver = object : BroadcastReceiver() {
@@ -519,6 +538,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun getNextImage() {
         stopVideo()
+        if (offlineMode) {
+            // Server not reached yet: keep rotating the cached pictures while
+            // serverCheckRunnable looks for the connection in the background
+            showCachedImage()
+            return
+        }
         val next = assetQueue.removeFirstOrNull()
         when {
             next == null -> refillAssetQueue()
@@ -871,6 +896,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (useWebView) {
+            offlineMode = false
+            handler.removeCallbacks(serverCheckRunnable)
             savedUrl = if (authSecret.isNotEmpty()) {
                 savedUrl.toUri()
                     .buildUpon()
@@ -949,29 +976,48 @@ class MainActivity : AppCompatActivity() {
             retrofit = Helpers.createRetrofit(savedUrl, authSecret)
             apiService = retrofit!!.create(Helpers.ApiService::class.java)
             val cachedSettings = Helpers.loadServerSettings(applicationContext)
-            getServerSettings(
-                onSuccess = { settings ->
-                    serverSettings = settings
-                    Helpers.saveServerSettings(applicationContext, settings)
-                    onSettingsLoaded()
-                },
-                onFailure = { error ->
-                    if (cachedSettings != null) {
-                        // Server is down: keep the frame running on the last known
-                        // settings and the cached pictures
-                        serverSettings = cachedSettings
+            if (cachedSettings != null && imageCache.hasEntries()) {
+                // Start from the cache immediately, then look for the server in the background
+                serverSettings = cachedSettings
+                offlineMode = true
+                onSettingsLoaded()
+                handler.removeCallbacks(serverCheckRunnable)
+                handler.post(serverCheckRunnable)
+            } else {
+                offlineMode = false
+                handler.removeCallbacks(serverCheckRunnable)
+                getServerSettings(
+                    onSuccess = { settings ->
+                        serverSettings = settings
+                        Helpers.saveServerSettings(applicationContext, settings)
                         onSettingsLoaded()
-                    } else {
+                    },
+                    onFailure = { error ->
                         Toast.makeText(
                             this,
                             "Failed to load server settings: ${error.localizedMessage}",
                             Toast.LENGTH_SHORT
                         ).show()
                     }
-                },
-                maxRetries = if (cachedSettings != null && imageCache.hasEntries()) 3 else 36
-            )
+                )
+            }
         }
+    }
+
+    private fun refreshServerSettings() {
+        getServerSettings(
+            onSuccess = { settings ->
+                offlineMode = false
+                handler.removeCallbacks(serverCheckRunnable)
+                serverSettings = settings
+                Helpers.saveServerSettings(applicationContext, settings)
+                onSettingsLoaded()
+            },
+            onFailure = {
+                if (offlineMode) handler.postDelayed(serverCheckRunnable, 15000)
+            },
+            maxRetries = 0
+        )
     }
 
     private fun onSettingsLoaded() {
@@ -1308,6 +1354,7 @@ class MainActivity : AppCompatActivity() {
             stopImageTimer()
             stopWeatherTimer()
             stopLightSensor()
+            handler.removeCallbacks(serverCheckRunnable)
             if (useWebView) {
                 webView.loadUrl("about:blank")
             }

@@ -22,7 +22,7 @@ class SettingsActivity : AppCompatActivity(),
         val toolbar = findViewById<MaterialToolbar>(R.id.settingsToolbar)
         setSupportActionBar(toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        toolbar.setNavigationOnClickListener { onBackPressedDispatcher.onBackPressed() }
+        toolbar.setNavigationOnClickListener { returnToMainMenu() }
 
         if (savedInstanceState == null) {
             supportFragmentManager.beginTransaction()
@@ -59,6 +59,21 @@ class SettingsActivity : AppCompatActivity(),
             "Allow 'display over other apps' in Device Settings to get the return button",
             Toast.LENGTH_LONG
         ).show()
+    }
+
+    /**
+     * Toolbar back button: always jump to the main settings menu, no matter how
+     * deep the current screen is. From the main menu it closes Settings.
+     */
+    internal fun returnToMainMenu() {
+        if (supportFragmentManager.backStackEntryCount > 0) {
+            supportFragmentManager.popBackStack(
+                null,
+                androidx.fragment.app.FragmentManager.POP_BACK_STACK_INCLUSIVE
+            )
+        } else {
+            finish()
+        }
     }
 
     override fun onPreferenceStartScreen(

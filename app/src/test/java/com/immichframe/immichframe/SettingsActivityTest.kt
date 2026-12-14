@@ -5,6 +5,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -158,6 +159,43 @@ class SettingsActivityTest {
         assertEquals("wifi_settings", wifiFragment.preferenceScreen?.key)
         assertNotNull(wifiFragment.findPreference<androidx.preference.Preference>("wifiEnabled"))
         assertNotNull(wifiFragment.findPreference<androidx.preference.Preference>("wifiNetworks"))
+
+        controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun toolbarBack_alwaysReturnsToMainMenu() {
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        val activity = controller.get()
+        activity.supportFragmentManager.executePendingTransactions()
+
+        var current = activity.supportFragmentManager
+            .findFragmentById(R.id.settingsContent) as SettingsFragment
+        activity.onPreferenceStartScreen(
+            current,
+            current.findPreference<androidx.preference.PreferenceScreen>("device_settings")!!
+        )
+        activity.supportFragmentManager.executePendingTransactions()
+
+        current = activity.supportFragmentManager
+            .findFragmentById(R.id.settingsContent) as SettingsFragment
+        activity.onPreferenceStartScreen(
+            current,
+            current.findPreference<androidx.preference.PreferenceScreen>("wifi_settings")!!
+        )
+        activity.supportFragmentManager.executePendingTransactions()
+        assertEquals(2, activity.supportFragmentManager.backStackEntryCount)
+
+        activity.returnToMainMenu()
+        activity.supportFragmentManager.executePendingTransactions()
+
+        val root = activity.supportFragmentManager
+            .findFragmentById(R.id.settingsContent) as SettingsFragment
+        assertNull(root.preferenceScreen?.key)
+        assertEquals(0, activity.supportFragmentManager.backStackEntryCount)
+
+        activity.returnToMainMenu()
+        assertTrue(activity.isFinishing)
 
         controller.pause().stop().destroy()
     }
