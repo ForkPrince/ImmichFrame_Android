@@ -6,6 +6,11 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.util.Base64
+import androidx.annotation.DrawableRes
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.DrawableCompat
+import androidx.preference.PreferenceManager
+import com.google.gson.Gson
 import retrofit2.Call
 import retrofit2.http.GET
 import androidx.core.graphics.scale
@@ -106,11 +111,31 @@ object Helpers {
         return resizedBitmap
     }
 
+    /**
+     * Renders a vector drawable into a bitmap, tinted and sized to match the text it
+     * is placed next to. Used for the inline icons in the clock/photo info overlays.
+     */
+    fun drawableToBitmap(
+        context: Context,
+        @DrawableRes drawableRes: Int,
+        sizePx: Int,
+        tintColor: Int
+    ): Bitmap? {
+        val drawable = ContextCompat.getDrawable(context, drawableRes)?.mutate() ?: return null
+        DrawableCompat.setTint(drawable, tintColor)
+        drawable.setBounds(0, 0, sizePx, sizePx)
+        val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        drawable.draw(Canvas(bitmap))
+        return bitmap
+    }
+
     data class ImageResponse(
         val randomImageBase64: String,
         val thumbHashImageBase64: String,
         val photoDate: String,
-        val imageLocation: String
+        val imageLocation: String,
+        // Set on entries served from the offline cache so they are not cached again
+        val cached: Boolean = false
     )
 
     // Minimal view of the server's AssetResponseDto; type is "image" or "video"
@@ -143,7 +168,8 @@ object Helpers {
         val imageFill: Boolean,
         val layout: String,
         val language: String,
-        val playAudio: Boolean
+        val playAudio: Boolean,
+        val weatherIconUrl: String?
     )
 
     data class Weather(
@@ -205,6 +231,28 @@ object Helpers {
             }
         } catch (e: Exception) {
             false
+        }
+    }
+
+    // --- Offline fallbacks -------------------------------------------------
+
+    private const val CACHED_SETTINGS_KEY = "cachedServerSettings"
+
+    fun saveServerSettings(context: Context, settings: ServerSettings) {
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+            .putString(CACHED_SETTINGS_KEY, Gson().toJson(settings))
+            .apply()
+    }
+
+    fun loadServerSettings(context: Context): ServerSettings? {
+        val json = PreferenceManager.getDefaultSharedPreferences(context)
+            .getString(CACHED_SETTINGS_KEY, null) ?: return null
+        return try {
+            // interval is required and positive, so it also rejects settings cached by
+            // an incompatible older version of the app
+            Gson().fromJson(json, ServerSettings::class.java)?.takeIf { it.interval > 0 }
+        } catch (_: Exception) {
+            null
         }
     }
 

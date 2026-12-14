@@ -5,13 +5,16 @@ import android.animation.PropertyValuesHolder
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.service.dreams.DreamService
-import android.text.SpannableString
+import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.style.ImageSpan
 import android.text.style.RelativeSizeSpan
 import android.util.Log
 import android.view.KeyEvent
@@ -24,6 +27,7 @@ import android.webkit.WebViewClient
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.annotation.DrawableRes
 import androidx.preference.PreferenceManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +40,8 @@ import retrofit2.Call
 import retrofit2.Callback
 import retrofit2.Response
 import retrofit2.Retrofit
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -58,12 +64,18 @@ class ScreenSaverService : DreamService() {
     private var useWebView = true
     private var blurredBackground = true
     private var showCurrentDate = true
-    private var currentWeather = ""
+    private var currentWeather: Helpers.Weather? = null
+    private var weatherIcon: Bitmap? = null
+    private var weatherIconId: String? = null
+    private var weatherIconScaled: Bitmap? = null
+    private var weatherIconScaledSize = 0
     private var isImageTimerRunning = false
     private val handler = Handler(Looper.getMainLooper())
     private var previousImage: Helpers.ImageResponse? = null
     private var currentImage: Helpers.ImageResponse? = null
     private var portraitCache: Helpers.ImageResponse? = null
+    private lateinit var imageCache: ImageCache
+    private var lastCachedEntry: String? = null
     private val imageRunnable = object : Runnable {
         override fun run() {
             if (isImageTimerRunning) {
@@ -98,6 +110,7 @@ class ScreenSaverService : DreamService() {
         imageView2 = findViewById(R.id.imageView2)
         txtPhotoInfo = findViewById(R.id.txtPhotoInfo)
         txtDateTime = findViewById(R.id.txtDateTime)
+        imageCache = ImageCache(applicationContext)
 
         webView.setOnTouchListener { _, _ ->
             finish()
@@ -179,7 +192,7 @@ class ScreenSaverService : DreamService() {
             var isMerged = false
 
             val isPortrait = randomBitmap.height > randomBitmap.width
-            if (isPortrait && serverSettings.layout == "splitview") {
+            if (!imageResponse.cached && isPortrait && serverSettings.layout == "splitview") {
                 if (portraitCache != null) {
                     var decodedPortraitImageBitmap =
                         Helpers.decodeBitmapFromBytes(portraitCache!!.randomImageBase64)
@@ -201,12 +214,23 @@ class ScreenSaverService : DreamService() {
                     getNextImage()
                     return@launch
                 }
-            } else {
+            } else if (!imageResponse.cached) {
                 randomBitmap = Helpers.reduceBitmapQuality(randomBitmap, maxSize * 2)
             }
 
             withContext(Dispatchers.Main) {
                 updateUI(randomBitmap, thumbHashBitmap, isMerged, imageResponse)
+                // Keep the last pictures on disk so a dead server does not blank the frame
+                if (!imageResponse.cached) {
+                    CoroutineScope(Dispatchers.IO).launch {
+                        imageCache.save(
+                            randomBitmap,
+                            imageResponse.thumbHashImageBase64,
+                            imageResponse.photoDate,
+                            imageResponse.imageLocation
+                        )
+                    }
+                }
             }
         }
     }
@@ -279,21 +303,41 @@ class ScreenSaverService : DreamService() {
     }
 
     private fun updatePhotoInfo(photoDate: String, photoLocation: String) {
-        if (serverSettings.showPhotoDate || serverSettings.showImageLocation) {
-            val photoInfo = buildString {
-                if (serverSettings.showPhotoDate && photoDate.isNotEmpty()) {
-                    append(photoDate)
-                }
-                if (serverSettings.showImageLocation && photoLocation.isNotEmpty()) {
-                    if (isNotEmpty()) append("\n")
-                    append(photoLocation)
-                }
-            }
-            txtPhotoInfo.text = photoInfo
+        if (!serverSettings.showPhotoDate && !serverSettings.showImageLocation) return
+        val text = SpannableStringBuilder()
+        val color = txtPhotoInfo.currentTextColor
+        val iconSize = (txtPhotoInfo.textSize * 1.15f).toInt().coerceAtLeast(1)
+        if (serverSettings.showPhotoDate && photoDate.isNotEmpty()) {
+            appendIcon(text, R.drawable.ic_calendar, iconSize, color)
+            text.append(' ').append(photoDate)
         }
+        if (serverSettings.showImageLocation && photoLocation.isNotEmpty()) {
+            if (text.isNotEmpty()) text.append('\n')
+            appendIcon(text, R.drawable.ic_map_marker, iconSize, color)
+            text.append(' ').append(photoLocation)
+        }
+        txtPhotoInfo.text = text
+    }
+
+    private fun appendIcon(
+        text: SpannableStringBuilder,
+        @DrawableRes drawableRes: Int,
+        sizePx: Int,
+        color: Int
+    ) {
+        val bitmap = Helpers.drawableToBitmap(this, drawableRes, sizePx, color) ?: return
+        val start = text.length
+        text.append('\uFFFC')
+        text.setSpan(
+            ImageSpan(this, bitmap, ImageSpan.ALIGN_BASELINE),
+            start,
+            start + 1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
     }
 
     private fun updateDateTimeWeather() {
+        val text = SpannableStringBuilder()
         if (serverSettings.showClock) {
             val currentDateTime = Calendar.getInstance().time
 
@@ -313,22 +357,53 @@ class ScreenSaverService : DreamService() {
                 ""
             }
 
-            val dt = if (showCurrentDate && formattedDate.isNotEmpty()) {
-                "$formattedDate\n$formattedTime"
-            } else {
-                formattedTime
+            if (showCurrentDate && formattedDate.isNotEmpty()) {
+                text.append(formattedDate).append('\n')
             }
+            val timeStart = text.length
+            text.append(formattedTime)
+            text.setSpan(
+                RelativeSizeSpan(2f),
+                timeStart,
+                text.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+        }
 
-            txtDateTime.text = SpannableString(dt).apply {
-                val start =
-                    if (showCurrentDate && formattedDate.isNotEmpty()) formattedDate.length + 1 else 0
-                setSpan(RelativeSizeSpan(2f), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val weather = currentWeather
+        if (weather != null) {
+            text.append('\n')
+            appendWeatherIcon(text)
+            text.append("${weather.location}, ${"%.1f".format(weather.temperature)}${weather.unit}")
+            if (serverSettings.showWeatherDescription) {
+                text.append("\n ${weather.description}")
             }
         }
 
-        if (serverSettings.showWeatherDescription) {
-            txtDateTime.append(currentWeather)
+        txtDateTime.text = text
+    }
+
+    private fun appendWeatherIcon(text: SpannableStringBuilder) {
+        val icon = weatherIcon
+        if (icon == null) {
+            text.append(' ')
+            return
         }
+        val size = (txtDateTime.textSize * 1.2f).toInt().coerceAtLeast(1)
+        if (weatherIconScaled == null || weatherIconScaledSize != size) {
+            weatherIconScaled = Bitmap.createScaledBitmap(icon, size, size, true)
+            weatherIconScaledSize = size
+        }
+        val scaled = weatherIconScaled ?: return
+        val start = text.length
+        text.append('\uFFFC')
+        text.setSpan(
+            ImageSpan(this, scaled, ImageSpan.ALIGN_BASELINE),
+            start,
+            start + 1,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        text.append(' ')
     }
 
     private fun getNextImage() {
@@ -345,23 +420,40 @@ class ScreenSaverService : DreamService() {
                         showImage(imageResponse)
                     }
                 } else {
-                    Toast.makeText(
-                        applicationContext,
-                        "Failed to load image (HTTP ${response.code()})",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    Log.w("ScreenSaverService", "Failed to load image (HTTP ${response.code()})")
+                    showCachedImage()
                 }
             }
 
             override fun onFailure(call: Call<Helpers.ImageResponse>, t: Throwable) {
-                t.printStackTrace()
-                Toast.makeText(
-                    applicationContext,
-                    "Failed to load image: ${t.localizedMessage}",
-                    Toast.LENGTH_SHORT
-                ).show()
+                Log.w("ScreenSaverService", "Failed to load image: ${t.localizedMessage}")
+                showCachedImage()
             }
         })
+    }
+
+    /**
+     * Server unreachable: fall back to one of the last pictures shown, so the frame
+     * keeps displaying something until the server comes back.
+     */
+    private fun showCachedImage() {
+        CoroutineScope(Dispatchers.IO).launch {
+            val cached = imageCache.loadRandom(listOfNotNull(lastCachedEntry))
+            withContext(Dispatchers.Main) {
+                if (cached == null) {
+                    Toast.makeText(
+                        this@ScreenSaverService,
+                        "Failed to load image and no cached pictures are available",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@withContext
+                }
+                lastCachedEntry = cached.fileName
+                previousImage = currentImage
+                currentImage = cached.response
+                showImage(cached.response)
+            }
+        }
     }
 
     private fun startImageTimer() {
@@ -396,8 +488,9 @@ class ScreenSaverService : DreamService() {
                 if (response.isSuccessful) {
                     val weatherResponse = response.body()
                     if (weatherResponse != null) {
-                        currentWeather =
-                            "\n ${weatherResponse.location}, ${weatherResponse.temperatureUnit} \n ${weatherResponse.description}"
+                        currentWeather = weatherResponse
+                        loadWeatherIcon(weatherResponse.iconId)
+                        updateDateTimeWeather()
                     }
                 }
             }
@@ -406,6 +499,41 @@ class ScreenSaverService : DreamService() {
                 Log.e("Weather", "Failed to fetch weather: ${t.message}")
             }
         })
+    }
+
+    /**
+     * Fetches the weather icon from the URL template the server config points at
+     * (the same one the web UI uses, with {IconId} replaced).
+     */
+    private fun loadWeatherIcon(iconId: String?) {
+        val template = serverSettings.weatherIconUrl
+        val primaryIconId = iconId?.split(',')?.firstOrNull()?.trim().orEmpty()
+        if (template.isNullOrBlank() || primaryIconId.isEmpty()) return
+        if (primaryIconId == weatherIconId && weatherIcon != null) return
+        val iconUrl = template.replace("{IconId}", Uri.encode(primaryIconId))
+        CoroutineScope(Dispatchers.IO).launch {
+            val bitmap = try {
+                val connection = URL(iconUrl).openConnection() as HttpURLConnection
+                try {
+                    connection.connectTimeout = 5000
+                    connection.readTimeout = 5000
+                    connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (e: Exception) {
+                Log.w("Weather", "Failed to load weather icon: ${e.message}")
+                null
+            }
+            if (bitmap != null) {
+                withContext(Dispatchers.Main) {
+                    weatherIcon = bitmap
+                    weatherIconId = primaryIconId
+                    weatherIconScaled = null
+                    updateDateTimeWeather()
+                }
+            }
+        }
     }
 
     private fun getServerSettings(
@@ -536,18 +664,28 @@ class ScreenSaverService : DreamService() {
         } else {
             retrofit = Helpers.createRetrofit(savedUrl, authSecret)
             apiService = retrofit!!.create(Helpers.ApiService::class.java)
+            val cachedSettings = Helpers.loadServerSettings(applicationContext)
             getServerSettings(
                 onSuccess = { settings ->
                     serverSettings = settings
+                    Helpers.saveServerSettings(applicationContext, settings)
                     onSettingsLoaded()
                 },
                 onFailure = { error ->
-                    Toast.makeText(
-                        this,
-                        "Failed to load server settings: ${error.localizedMessage}",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
+                    if (cachedSettings != null) {
+                        // Server is down: keep the frame running on the last known
+                        // settings and the cached pictures
+                        serverSettings = cachedSettings
+                        onSettingsLoaded()
+                    } else {
+                        Toast.makeText(
+                            this,
+                            "Failed to load server settings: ${error.localizedMessage}",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                maxRetries = if (cachedSettings != null && imageCache.hasEntries()) 3 else 18
             )
         }
     }
@@ -594,7 +732,7 @@ class ScreenSaverService : DreamService() {
         getNextImage()
         startImageTimer()
 
-        if (serverSettings.showWeatherDescription) {
+        if (serverSettings.showClock) {
             getWeather()
             if (!isWeatherTimerRunning) {
                 isWeatherTimerRunning = true
