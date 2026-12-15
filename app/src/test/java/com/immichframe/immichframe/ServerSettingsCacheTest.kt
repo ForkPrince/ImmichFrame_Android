@@ -40,7 +40,8 @@ class ServerSettingsCacheTest {
         layout = "splitview",
         language = "en",
         playAudio = false,
-        weatherIconUrl = "https://openweathermap.org/img/wn/{IconId}.png"
+        weatherIconUrl = "https://openweathermap.org/img/wn/{IconId}.png",
+        imageOrder = "random"
     )
 
     private fun context(): Context = RuntimeEnvironment.getApplication()

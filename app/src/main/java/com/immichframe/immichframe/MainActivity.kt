@@ -20,6 +20,10 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -105,7 +109,6 @@ class MainActivity : AppCompatActivity() {
     private var currentImage: Helpers.ImageResponse? = null
     private var portraitCache: Helpers.ImageResponse? = null
     private lateinit var imageCache: ImageCache
-    private var lastCachedEntry: String? = null
     private var lightSensorRegistered = false
     private val lightSensorListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
@@ -163,13 +166,21 @@ class MainActivity : AppCompatActivity() {
     // While the frame starts from the offline cache, poll for the server and
     // switch back to live content as soon as it answers.
     private var offlineMode = false
+    private var networkCallbackRegistered = false
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            // Wi-Fi just came up: check the server right away instead of waiting
+            if (offlineMode) handler.post(serverCheckRunnable)
+        }
+    }
     private val serverCheckRunnable: Runnable = object : Runnable {
         override fun run() {
-            if (!offlineMode || useWebView) return
+            if (!offlineMode || useWebView || isFrameInactive == true) return
             CoroutineScope(Dispatchers.IO).launch {
                 val reachable = Helpers.isServerReachable(serverBaseUrl)
                 withContext(Dispatchers.Main) {
                     if (!offlineMode) return@withContext
+                    Log.d("MainActivity", "Server reachable: $reachable")
                     if (reachable) {
                         refreshServerSettings()
                     } else {
@@ -678,7 +689,12 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showCachedImage() {
         CoroutineScope(Dispatchers.IO).launch {
-            val cached = imageCache.loadRandom(listOfNotNull(lastCachedEntry))
+            // Mirror the server's image order for the cached slideshow
+            val cached = when (serverSettings.imageOrder?.lowercase()) {
+                "random" -> imageCache.loadRandom()
+                "shuffle" -> imageCache.loadShuffled()
+                else -> imageCache.loadNext()
+            }
             withContext(Dispatchers.Main) {
                 if (isPlayingVideo) return@withContext
                 if (cached == null) {
@@ -689,7 +705,6 @@ class MainActivity : AppCompatActivity() {
                     ).show()
                     return@withContext
                 }
-                lastCachedEntry = cached.fileName
                 previousImage = currentImage
                 currentImage = cached.response
                 showImage(cached.response)
@@ -711,10 +726,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startWeatherTimer() {
-        if (!isWeatherTimerRunning) {
-            isWeatherTimerRunning = true
-            handler.post(weatherRunnable)
-        }
+        // Restart the cycle so a fresh fetch happens right away (e.g. after the
+        // server reconnects) instead of waiting for the next 10 minute tick.
+        handler.removeCallbacks(weatherRunnable)
+        isWeatherTimerRunning = true
+        handler.post(weatherRunnable)
     }
 
     private fun stopWeatherTimer() {
@@ -896,8 +912,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (useWebView) {
-            offlineMode = false
-            handler.removeCallbacks(serverCheckRunnable)
+            stopOfflineMode()
             savedUrl = if (authSecret.isNotEmpty()) {
                 savedUrl.toUri()
                     .buildUpon()
@@ -979,13 +994,10 @@ class MainActivity : AppCompatActivity() {
             if (cachedSettings != null && imageCache.hasEntries()) {
                 // Start from the cache immediately, then look for the server in the background
                 serverSettings = cachedSettings
-                offlineMode = true
+                startOfflineMode()
                 onSettingsLoaded()
-                handler.removeCallbacks(serverCheckRunnable)
-                handler.post(serverCheckRunnable)
             } else {
-                offlineMode = false
-                handler.removeCallbacks(serverCheckRunnable)
+                stopOfflineMode()
                 getServerSettings(
                     onSuccess = { settings ->
                         serverSettings = settings
@@ -998,6 +1010,8 @@ class MainActivity : AppCompatActivity() {
                             "Failed to load server settings: ${error.localizedMessage}",
                             Toast.LENGTH_SHORT
                         ).show()
+                        // Keep looking for the server in the background instead of giving up
+                        startOfflineMode()
                     }
                 )
             }
@@ -1007,8 +1021,7 @@ class MainActivity : AppCompatActivity() {
     private fun refreshServerSettings() {
         getServerSettings(
             onSuccess = { settings ->
-                offlineMode = false
-                handler.removeCallbacks(serverCheckRunnable)
+                stopOfflineMode()
                 serverSettings = settings
                 Helpers.saveServerSettings(applicationContext, settings)
                 onSettingsLoaded()
@@ -1018,6 +1031,45 @@ class MainActivity : AppCompatActivity() {
             },
             maxRetries = 0
         )
+    }
+
+    private fun startOfflineMode() {
+        offlineMode = true
+        registerNetworkCallback()
+        handler.removeCallbacks(serverCheckRunnable)
+        handler.post(serverCheckRunnable)
+    }
+
+    private fun stopOfflineMode() {
+        offlineMode = false
+        handler.removeCallbacks(serverCheckRunnable)
+        unregisterNetworkCallback()
+    }
+
+    private fun registerNetworkCallback() {
+        if (networkCallbackRegistered) return
+        try {
+            val request = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+                .build()
+            (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager)
+                .registerNetworkCallback(request, networkCallback)
+            networkCallbackRegistered = true
+        } catch (e: Exception) {
+            Log.w("MainActivity", "Unable to watch network state: ${e.message}")
+        }
+    }
+
+    private fun unregisterNetworkCallback() {
+        if (!networkCallbackRegistered) return
+        networkCallbackRegistered = false
+        try {
+            (getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager)
+                .unregisterNetworkCallback(networkCallback)
+        } catch (e: Exception) {
+            Log.w("MainActivity", "Unable to stop watching network state: ${e.message}")
+        }
     }
 
     private fun onSettingsLoaded() {
@@ -1524,6 +1576,10 @@ class MainActivity : AppCompatActivity() {
         val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
         settingsLockActive = prefs.getBoolean("settingsLock", false)
         swipeRefreshLayout.isEnabled = !settingsLockActive
+        if (::serverSettings.isInitialized && serverSettings.showClock && isFrameInactive != true) {
+            // Coming back (e.g. from Android settings): fetch weather again
+            startWeatherTimer()
+        }
         if (isFrameInactive != true) {
             // Pick up display changes made while the settings screen was open
             applyDeviceDisplaySettings(prefs)
@@ -1549,6 +1605,7 @@ class MainActivity : AppCompatActivity() {
         rcpServer.stop()
         stopVideo()
         stopLightSensor()
+        unregisterNetworkCallback()
         unregisterReceiver(screenStateReceiver)
         handler.removeCallbacksAndMessages(null)
     }

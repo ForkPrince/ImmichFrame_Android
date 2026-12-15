@@ -74,7 +74,6 @@ class ScreenSaverService : DreamService() {
     private var currentImage: Helpers.ImageResponse? = null
     private var portraitCache: Helpers.ImageResponse? = null
     private lateinit var imageCache: ImageCache
-    private var lastCachedEntry: String? = null
     private val imageRunnable = object : Runnable {
         override fun run() {
             if (isImageTimerRunning) {
@@ -464,7 +463,12 @@ class ScreenSaverService : DreamService() {
      */
     private fun showCachedImage() {
         CoroutineScope(Dispatchers.IO).launch {
-            val cached = imageCache.loadRandom(listOfNotNull(lastCachedEntry))
+            // Mirror the server's image order for the cached slideshow
+            val cached = when (serverSettings.imageOrder?.lowercase()) {
+                "random" -> imageCache.loadRandom()
+                "shuffle" -> imageCache.loadShuffled()
+                else -> imageCache.loadNext()
+            }
             withContext(Dispatchers.Main) {
                 if (cached == null) {
                     Toast.makeText(
@@ -474,7 +478,6 @@ class ScreenSaverService : DreamService() {
                     ).show()
                     return@withContext
                 }
-                lastCachedEntry = cached.fileName
                 previousImage = currentImage
                 currentImage = cached.response
                 showImage(cached.response)

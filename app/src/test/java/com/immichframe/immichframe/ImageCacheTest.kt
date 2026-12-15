@@ -4,7 +4,6 @@ import android.util.Base64
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -34,7 +33,7 @@ class ImageCacheTest {
         cache.saveJpeg(byteArrayOf(1, 2, 3), "thumb", "01.01.2020", "Berlin, Germany")
 
         assertTrue(cache.hasEntries())
-        val cached = cache.loadRandom()
+        val cached = cache.loadNext()
         assertNotNull(cached)
         assertEquals("thumb", cached!!.response.thumbHashImageBase64)
         assertEquals("01.01.2020", cached.response.photoDate)
@@ -66,30 +65,70 @@ class ImageCacheTest {
     }
 
     @Test
-    fun loadRandom_excludesGivenFile() {
+    fun loadNext_walksEveryEntryOnceBeforeRepeating() {
+        val dir = newDir()
+        val cache = ImageCache(dir)
+        repeat(3) { i -> cache.saveJpeg(byteArrayOf(i.toByte()), "thumb$i", "", "") }
+
+        val firstPass = (1..3).map { cache.loadNext()!!.fileName }
+        assertEquals(3, firstPass.toSet().size)
+        // After the last one it starts over from the beginning
+        assertEquals(firstPass.first(), cache.loadNext()!!.fileName)
+    }
+
+    @Test
+    fun loadRandom_returnsCachedEntries() {
         val dir = newDir()
         val cache = ImageCache(dir)
         cache.saveJpeg(byteArrayOf(1), "a", "", "")
         cache.saveJpeg(byteArrayOf(2), "b", "", "")
 
-        val first = cache.loadRandom()!!
-        val second = cache.loadRandom(listOf(first.fileName))!!
-        assertNotEquals(first.fileName, second.fileName)
+        val thumbs = setOf("a", "b")
+        repeat(5) {
+            assertTrue(thumbs.contains(cache.loadRandom()!!.response.thumbHashImageBase64))
+        }
     }
 
     @Test
-    fun loadRandom_dropsCorruptEntry() {
+    fun loadShuffled_returnsEveryEntryOncePerPass() {
+        val dir = newDir()
+        val cache = ImageCache(dir)
+        repeat(5) { i -> cache.saveJpeg(byteArrayOf(i.toByte()), "thumb$i", "", "") }
+
+        val pass = (1..5).map { cache.loadShuffled()!!.response.thumbHashImageBase64 }
+        assertEquals(5, pass.toSet().size)
+    }
+
+    @Test
+    fun stats_and_clear() {
+        val dir = newDir()
+        val cache = ImageCache(dir)
+        assertEquals(0, cache.stats().count)
+
+        cache.saveJpeg(byteArrayOf(1, 2, 3), "a", "", "")
+        cache.saveJpeg(byteArrayOf(4, 5), "b", "", "")
+        val stats = cache.stats()
+        assertEquals(2, stats.count)
+        assertTrue(stats.bytes > 0)
+
+        cache.clear()
+        assertEquals(0, cache.stats().count)
+        assertFalse(cache.hasEntries())
+    }
+
+    @Test
+    fun loadNext_dropsCorruptEntry() {
         val dir = newDir()
         val corrupt = File(dir, "1_corrupt.json").apply { writeText("not json") }
-        assertNull(ImageCache(dir).loadRandom())
+        assertNull(ImageCache(dir).loadNext())
         assertFalse(corrupt.exists())
     }
 
     @Test
-    fun loadRandom_dropsEntryWithMissingFields() {
+    fun loadNext_dropsEntryWithMissingFields() {
         val dir = newDir()
         val incomplete = File(dir, "2_incomplete.json").apply { writeText("""{"photoDate":"x"}""") }
-        assertNull(ImageCache(dir).loadRandom())
+        assertNull(ImageCache(dir).loadNext())
         assertFalse(incomplete.exists())
     }
 

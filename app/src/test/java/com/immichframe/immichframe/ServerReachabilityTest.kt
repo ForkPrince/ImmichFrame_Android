@@ -13,12 +13,7 @@ class ServerReachabilityTest {
         val serverThread = Thread {
             try {
                 while (!serverSocket.isClosed) {
-                    serverSocket.accept().use { socket ->
-                        socket.getInputStream().read(ByteArray(1024))
-                        socket.getOutputStream().write(
-                            "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".toByteArray()
-                        )
-                    }
+                    serverSocket.accept().close()
                 }
             } catch (_: Exception) {
                 // Socket closed - stop serving

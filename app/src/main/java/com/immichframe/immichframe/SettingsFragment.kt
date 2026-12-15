@@ -39,6 +39,10 @@ import androidx.preference.PreferenceManager
 import androidx.preference.SeekBarPreference
 import androidx.preference.SwitchPreferenceCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.text.DateFormatSymbols
@@ -203,6 +207,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
         updateAdminSummary(findPreference("active_schedule_admin"))
         updateScheduleSummary(findPreference("active_schedule_edit"))
         findPreference<Preference>("overlayPermission")?.summary = overlayPermissionSummary()
+        findPreference<Preference>("clearImageCache")?.summary = imageCacheSummary()
     }
 
     override fun onStart() {
@@ -366,6 +371,35 @@ class SettingsFragment : PreferenceFragmentCompat() {
             }
         }
 
+        findPreference<Preference>("clearImageCache")?.apply {
+            summary = imageCacheSummary()
+            setOnPreferenceClickListener {
+                val context = requireContext()
+                MaterialAlertDialogBuilder(context)
+                    .setTitle("Clear image cache?")
+                    .setMessage(
+                        "This removes the cached pictures shown while the server is offline."
+                    )
+                    .setPositiveButton("Clear") { _, _ ->
+                        val preference = this
+                        CoroutineScope(Dispatchers.IO).launch {
+                            ImageCache(context).clear()
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(
+                                    context,
+                                    "Image cache cleared",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                preference.summary = imageCacheSummary(context)
+                            }
+                        }
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+                true
+            }
+        }
+
         setupDeviceInfo()
     }
 
@@ -391,6 +425,15 @@ class SettingsFragment : PreferenceFragmentCompat() {
         } else {
             "Tap to allow 'display over other apps' (needed for the return button)"
         }
+
+    private fun imageCacheSummary(context: Context = requireContext()): String {
+        val stats = ImageCache(context).stats()
+        return if (stats.count == 0) {
+            "No cached pictures"
+        } else {
+            "${stats.count} pictures (${formatBytes(stats.bytes)}) - tap to clear"
+        }
+    }
 
     private fun setupDeviceInfo() {
         val context = requireContext()
@@ -485,6 +528,16 @@ class SettingsFragment : PreferenceFragmentCompat() {
                 .show()
             true
         }
+
+        findPreference<Preference>("powerOffDevice")?.setOnPreferenceClickListener {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("Turn off device?")
+                .setMessage("The frame will shut down if this app has the required system permissions.")
+                .setPositiveButton("Turn Off") { _, _ -> powerOffDevice() }
+                .setNegativeButton("Cancel", null)
+                .show()
+            true
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -509,8 +562,24 @@ class SettingsFragment : PreferenceFragmentCompat() {
         }
     }
 
-    private fun requestDeviceAdmin() {
-        val component = FrameDeviceAdminReceiver.componentName(requireContext())
+    private fun powerOffDevice() {
+        val context = requireContext()
+        try {
+            // Hidden system action; requires the signature-level SHUTDOWN permission
+            val intent = Intent("android.intent.action.ACTION_REQUEST_SHUTDOWN").apply {
+                putExtra("android.intent.extra.KEY_CONFIRM", false)
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(
+                context,
+                "Power off needs system permissions on this device",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    private fun requestDeviceAdmin() {        val component = FrameDeviceAdminReceiver.componentName(requireContext())
         val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
             putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, component)
             putExtra(

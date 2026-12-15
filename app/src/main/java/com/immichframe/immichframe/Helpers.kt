@@ -16,13 +16,14 @@ import retrofit2.Call
 import retrofit2.http.GET
 import androidx.core.graphics.scale
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URI
 import java.util.Calendar
-import java.util.concurrent.TimeUnit
 
 object Helpers {
     fun cssFontSizeToSp(cssSize: String?, context: Context, baseFontSizePx: Float = 16f): Float {
@@ -237,7 +238,8 @@ object Helpers {
         val layout: String,
         val language: String,
         val playAudio: Boolean,
-        val weatherIconUrl: String?
+        val weatherIconUrl: String?,
+        val imageOrder: String?
     )
 
     data class Weather(
@@ -283,19 +285,23 @@ object Helpers {
             .addConverterFactory(GsonConverterFactory.create()).build()
     }
 
-    private val reachabilityClient = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(5, TimeUnit.SECONDS)
-        .build()
-
+    /**
+     * True when the server's host and port accept a TCP connection. That is all
+     * we need before retrying API calls, and it avoids HTTP/TLS errors while the
+     * network is still settling after a Wi-Fi reconnect.
+     */
     fun isServerReachable(url: String): Boolean {
         return try {
-            val request = Request.Builder()
-                .url(url)
-                .head()
-                .build()
-            reachabilityClient.newCall(request).execute().use {
-                true // any HTTP response = reachable
+            val uri = URI(url)
+            val host = uri.host ?: return false
+            val port = when {
+                uri.port != -1 -> uri.port
+                uri.scheme.equals("https", ignoreCase = true) -> 443
+                else -> 80
+            }
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(host, port), 5000)
+                true
             }
         } catch (e: Exception) {
             false

@@ -25,10 +25,10 @@ class SettingsPreferencesTest {
             "textSizePercent", "screenOrientation", "openDisplaySettings", "mediaVolume",
             "openSoundSettings", "openDateTimeSettings", "openLanguageSettings",
             "wifi_settings", "wifiEnabled", "wifiStatus", "wifiScan", "wifiNetworks",
-            "openWifiSystemSettings", "androidSettings", "overlayPermission", "deviceModel",
-            "androidVersion", "appVersion", "screenResolution", "storageInfo", "ipAddress",
-            "activeTimes", "active_schedule_edit", "active_schedule_admin", "powerScreenOff",
-            "powerRestartApp", "powerReboot", "closeSettings"
+            "openWifiSystemSettings", "androidSettings", "overlayPermission", "clearImageCache",
+            "deviceModel", "androidVersion", "appVersion", "screenResolution", "storageInfo",
+            "ipAddress", "activeTimes", "active_schedule_edit", "active_schedule_admin",
+            "powerScreenOff", "powerRestartApp", "powerReboot", "powerOffDevice", "closeSettings"
         )
         for (key in expectedKeys) {
             assertNotNull("Missing preference: $key", screen.findPreference(key))

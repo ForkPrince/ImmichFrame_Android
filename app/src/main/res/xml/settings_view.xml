@@ -131,6 +131,9 @@
                 android:key="overlayPermission"
                 android:title="Floating Return Button" />
             <Preference
+                android:key="clearImageCache"
+                android:title="Clear Image Cache" />
+            <Preference
                 android:defaultValue=""
                 android:key="androidSettings"
                 android:title="Launch Android Settings" />
@@ -194,6 +197,10 @@
             android:key="powerReboot"
             android:summary="Reboot the frame device (needs system permissions)"
             android:title="Reboot Device" />
+        <Preference
+            android:key="powerOffDevice"
+            android:summary="Shut down the frame device (needs system permissions)"
+            android:title="Power Off Device" />
     </PreferenceCategory>
 
     <PreferenceCategory android:title="Interactions">
