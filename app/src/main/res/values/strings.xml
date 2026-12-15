@@ -4,4 +4,5 @@
         device sleep during inactive hours defined in the Active Schedule.</string>
     <string name="active_schedule_always">Always active — tap to add rules</string>
     <string name="overlay_return_to_app">← ImmichFrame</string>
+    <string name="power_menu_accessibility_description">Lets ImmichFrame open the Android power menu from its power settings. It does not read the screen.</string>
 </resources>

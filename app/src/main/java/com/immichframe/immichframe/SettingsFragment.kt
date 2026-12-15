@@ -1,6 +1,7 @@
 package com.immichframe.immichframe
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.admin.DevicePolicyManager
@@ -559,6 +560,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
                 "Reboot needs system permissions on this device",
                 Toast.LENGTH_LONG
             ).show()
+            showAndroidPowerMenu()
         }
     }
 
@@ -576,6 +578,31 @@ class SettingsFragment : PreferenceFragmentCompat() {
                 "Power off needs system permissions on this device",
                 Toast.LENGTH_LONG
             ).show()
+            showAndroidPowerMenu()
+        }
+    }
+
+    /**
+     * Opens the Android power menu through our accessibility service. Without
+     * the service enabled there is no public API for the power menu, so we send
+     * the user to the accessibility settings to enable it.
+     */
+    private fun showAndroidPowerMenu() {
+        val service = PowerMenuAccessibilityService.instance
+        if (service != null) {
+            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)
+            return
+        }
+        Toast.makeText(
+            requireContext(),
+            "Enable the ImmichFrame power menu service to open the power menu",
+            Toast.LENGTH_LONG
+        ).show()
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (_: Exception) {
+            Toast.makeText(requireContext(), "Not available on this device", Toast.LENGTH_SHORT)
+                .show()
         }
     }
 

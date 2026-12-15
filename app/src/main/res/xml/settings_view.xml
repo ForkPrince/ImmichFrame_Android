@@ -195,11 +195,11 @@
             android:title="Restart App" />
         <Preference
             android:key="powerReboot"
-            android:summary="Reboot the frame device (needs system permissions)"
+            android:summary="Reboot the frame device (falls back to the power menu)"
             android:title="Reboot Device" />
         <Preference
             android:key="powerOffDevice"
-            android:summary="Shut down the frame device (needs system permissions)"
+            android:summary="Shut down the frame device (falls back to the power menu)"
             android:title="Power Off Device" />
     </PreferenceCategory>
 
