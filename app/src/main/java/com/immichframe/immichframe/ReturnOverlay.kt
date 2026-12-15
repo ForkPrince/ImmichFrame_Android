@@ -44,7 +44,13 @@ class ReturnOverlay(context: Context) {
             setOnClickListener {
                 hide()
                 val intent = Intent(appContext, SettingsActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    // CLEAR_TOP drops the Android settings screens that were opened
+                    // from our settings, so backing out of Settings lands on the frame
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                    )
                 }
                 appContext.startActivity(intent)
             }

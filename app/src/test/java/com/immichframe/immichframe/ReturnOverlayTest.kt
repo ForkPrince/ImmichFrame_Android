@@ -1,6 +1,7 @@
 package com.immichframe.immichframe
 
 import android.content.Context
+import android.content.Intent
 import android.view.WindowManager
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -62,6 +63,8 @@ class ReturnOverlayTest {
         val started = Shadows.shadowOf(context).nextStartedActivity
         assertNotNull(started)
         assertEquals(SettingsActivity::class.java.name, started.component?.className)
+        assertTrue("must clear Android settings above us", started.flags and Intent.FLAG_ACTIVITY_CLEAR_TOP != 0)
+        assertTrue("must reuse the existing settings activity", started.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP != 0)
         assertTrue(windowShadow().views.isEmpty())
     }
 }
