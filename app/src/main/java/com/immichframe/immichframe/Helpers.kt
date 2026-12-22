@@ -204,7 +204,9 @@ object Helpers {
         val photoDate: String,
         val imageLocation: String,
         // Set on entries served from the offline cache so they are not cached again
-        val cached: Boolean = false
+        val cached: Boolean = false,
+        // Set on pictures read from the user's local folder
+        val local: Boolean = false
     )
 
     // Minimal view of the server's AssetResponseDto; type is "image" or "video"

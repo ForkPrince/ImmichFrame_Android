@@ -83,6 +83,7 @@ dependencies {
     implementation(libs.retrofitgson)
     implementation(libs.nanohttpd)
     implementation(libs.androidx.preference)
+    implementation(libs.androidx.documentfile)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

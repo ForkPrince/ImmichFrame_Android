@@ -32,6 +32,27 @@
             android:title="Lock access to these settings?" />
     </PreferenceCategory>
 
+    <PreferenceCategory android:title="Local Pictures">
+        <SwitchPreferenceCompat
+            android:defaultValue="true"
+            android:key="localPicturesEnabled"
+            android:title="Mix in local pictures?" />
+        <SeekBarPreference
+            android:defaultValue="50"
+            android:dependency="localPicturesEnabled"
+            android:key="localPicturesMix"
+            android:max="100"
+            android:title="Local Picture Share"
+            app:min="0"
+            app:showSeekBarValue="true" />
+        <Preference
+            android:key="localPicturesFolder"
+            android:title="Pictures Folder" />
+        <Preference
+            android:key="localPicturesWebUi"
+            android:title="Manage Local Pictures" />
+    </PreferenceCategory>
+
     <PreferenceScreen
         android:key="device_settings"
         android:summary="Display, sound, date &amp; time, language, network, device info"

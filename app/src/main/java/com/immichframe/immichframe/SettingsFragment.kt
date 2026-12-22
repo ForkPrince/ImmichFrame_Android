@@ -69,6 +69,30 @@ class SettingsFragment : PreferenceFragmentCompat() {
             if (granted) scanWifiNetworks()
         }
 
+    private val folderPickerLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri == null) return@registerForActivityResult
+            val resolver = requireContext().contentResolver
+            try {
+                resolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (_: SecurityException) {
+                try {
+                    resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (e: SecurityException) {
+                    Toast.makeText(
+                        requireContext(),
+                        "The folder could not be kept after a restart",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+            LocalImageSettings.setFolder(requireContext(), uri.toString())
+            updateLocalPicturesSummary()
+        }
+
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         setPreferencesFromResource(R.xml.settings_view, rootKey)
         val chkUseWebView = findPreference<SwitchPreferenceCompat>("useWebView")
@@ -159,6 +183,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
         setupDeviceSettings()
         setupPowerOptions()
+        setupLocalPictures()
         if (preferenceScreen?.key == "wifi_settings") {
             setupWifiSettings()
         }
@@ -209,6 +234,7 @@ class SettingsFragment : PreferenceFragmentCompat() {
         updateScheduleSummary(findPreference("active_schedule_edit"))
         findPreference<Preference>("overlayPermission")?.summary = overlayPermissionSummary()
         findPreference<Preference>("clearImageCache")?.summary = imageCacheSummary()
+        updateLocalPicturesSummary()
     }
 
     override fun onStart() {
@@ -615,6 +641,72 @@ class SettingsFragment : PreferenceFragmentCompat() {
             )
         }
         startActivity(intent)
+    }
+
+    // --- Local pictures ----------------------------------------------------
+
+    private fun setupLocalPictures() {
+        findPreference<Preference>("localPicturesFolder")?.setOnPreferenceClickListener {
+            try {
+                folderPickerLauncher.launch(null)
+            } catch (_: Exception) {
+                Toast.makeText(requireContext(), "No folder picker available", Toast.LENGTH_SHORT)
+                    .show()
+            }
+            true
+        }
+        findPreference<Preference>("localPicturesWebUi")?.setOnPreferenceClickListener {
+            val url = "http://127.0.0.1:53287/"
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+            } catch (_: Exception) {
+                Toast.makeText(requireContext(), url, Toast.LENGTH_LONG).show()
+            }
+            true
+        }
+        findPreference<SeekBarPreference>("localPicturesMix")?.setOnPreferenceChangeListener { preference, newValue ->
+            (preference as SeekBarPreference).summary = "$newValue% of slides"
+            true
+        }
+        updateLocalPicturesSummary()
+    }
+
+    private fun updateLocalPicturesSummary() {
+        val context = context ?: return
+        val folderPreference = findPreference<Preference>("localPicturesFolder") ?: return
+
+        findPreference<SwitchPreferenceCompat>("localPicturesEnabled")?.isChecked =
+            LocalImageSettings.isEnabled(context)
+        findPreference<SeekBarPreference>("localPicturesMix")?.apply {
+            val mix = LocalImageSettings.mix(context)
+            value = mix
+            summary = "$mix% of slides"
+        }
+        val host = ipAddress().let {
+            if (it == "Not connected" || it == "Unknown") "127.0.0.1" else it
+        }
+        findPreference<Preference>("localPicturesWebUi")?.summary =
+            "Open http://$host:53287/ in a browser to upload or delete pictures"
+
+        if (LocalImageSettings.folder(context) == null) {
+            folderPreference.summary = "No folder selected - tap to choose a pictures folder"
+            return
+        }
+        folderPreference.summary = "Checking folder…"
+        val appContext = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            val source = LocalPictureSource(appContext)
+            val name = source.store.folder()?.displayName ?: "Selected folder"
+            val stats = source.store.stats()
+            withContext(Dispatchers.Main) {
+                if (!isAdded) return@withContext
+                folderPreference.summary = if (stats.count == 0) {
+                    "$name - no pictures found (tap to change)"
+                } else {
+                    "$name - ${stats.count} pictures (${formatBytes(stats.bytes)})"
+                }
+            }
+        }
     }
 
     // --- Wi-Fi -------------------------------------------------------------

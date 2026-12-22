@@ -33,5 +33,14 @@ From a computer with ADB:
 adb shell am start -a android.intent.action.VIEW -d immichframe://open
 ```
 
+## Local pictures
+Besides the Immich server, the frame can show pictures stored on the device. Pick a folder in
+**Settings → Local Pictures → Pictures Folder** (Android's folder picker grants lasting access).
+The **Local Picture Share** slider controls how often a local picture replaces a cloud picture.
+
+The same settings section links to a small management page served by the frame itself at
+`http://<frame-ip>:53287/`. From any browser on the network you can browse the picked folder,
+upload new pictures, delete them, and change the mix.
+
 # Development
 - [Android Studio](https://developer.android.com/studio/) 

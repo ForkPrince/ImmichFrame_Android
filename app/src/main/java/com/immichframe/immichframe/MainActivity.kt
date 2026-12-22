@@ -109,6 +109,7 @@ class MainActivity : AppCompatActivity() {
     private var currentImage: Helpers.ImageResponse? = null
     private var portraitCache: Helpers.ImageResponse? = null
     private lateinit var imageCache: ImageCache
+    private lateinit var localPictures: LocalPictureSource
     private var lightSensorRegistered = false
     private val lightSensorListener = object : SensorEventListener {
         override fun onSensorChanged(event: SensorEvent) {
@@ -247,6 +248,7 @@ class MainActivity : AppCompatActivity() {
         dimOverlay = findViewById(R.id.dimOverlay)
         swipeRefreshLayout = findViewById(R.id.swipeRefreshLayout)
         imageCache = ImageCache(applicationContext)
+        localPictures = LocalPictureSource(applicationContext)
 
         val swipeRefreshLayout = findViewById<SwipeRefreshLayout>(R.id.swipeRefreshLayout)
         swipeRefreshLayout.setOnRefreshListener {
@@ -276,6 +278,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         rcpServer = RpcHttpServer(
+            context = applicationContext,
+            localPictures = localPictures,
             onFrameActiveCommand = { active -> runOnUiThread { setFrameActive(active) } },
             onNextCommand = { runOnUiThread { nextAction() } },
             onPreviousCommand = { runOnUiThread { previousAction() } },
@@ -320,7 +324,7 @@ class MainActivity : AppCompatActivity() {
             var isMerged = false
 
             val isPortrait = randomBitmap.height > randomBitmap.width
-            if (!imageResponse.cached && isPortrait && serverSettings.layout == "splitview") {
+            if (!imageResponse.cached && !imageResponse.local && isPortrait && serverSettings.layout == "splitview") {
                 if (cachedPortrait != null) {
                     var decodedPortraitImageBitmap =
                         Helpers.decodeBitmapFromBytes(cachedPortrait.randomImageBase64)
@@ -347,7 +351,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     return@launch
                 }
-            } else if (!imageResponse.cached) {
+            } else if (!imageResponse.cached && !imageResponse.local) {
                 randomBitmap = Helpers.reduceBitmapQuality(randomBitmap, maxSize * 2)
             }
 
@@ -360,7 +364,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 updateUI(randomBitmap, thumbHashBitmap, isMerged, imageResponse, cachedPortrait)
                 // Keep the last pictures on disk so a dead server does not blank the frame
-                if (!imageResponse.cached) {
+                if (!imageResponse.cached && !imageResponse.local) {
                     CoroutineScope(Dispatchers.IO).launch {
                         imageCache.save(
                             randomBitmap,
@@ -549,6 +553,35 @@ class MainActivity : AppCompatActivity() {
 
     private fun getNextImage() {
         stopVideo()
+        if (localPictures.shouldTryLocal()) {
+            val order = if (::serverSettings.isInitialized) serverSettings.imageOrder else null
+            val dateFormat = if (::serverSettings.isInitialized) serverSettings.photoDateFormat else null
+            val maxSize = localPictureMaxSize()
+            lifecycleScope.launch {
+                val local = withContext(Dispatchers.IO) {
+                    localPictures.next(maxSize, order, dateFormat)
+                }
+                // A video may have started while the picture was being decoded
+                if (isPlayingVideo) return@launch
+                if (local != null) {
+                    previousImage = currentImage
+                    currentImage = local
+                    showImage(local)
+                } else {
+                    getNextRemoteImage()
+                }
+            }
+        } else {
+            getNextRemoteImage()
+        }
+    }
+
+    private fun localPictureMaxSize(): Int {
+        val decorView = window.decorView
+        return maxOf(decorView.width, decorView.height, 1280)
+    }
+
+    private fun getNextRemoteImage() {
         if (offlineMode) {
             // Server not reached yet: keep rotating the cached pictures while
             // serverCheckRunnable looks for the connection in the background

@@ -74,6 +74,7 @@ class ScreenSaverService : DreamService() {
     private var currentImage: Helpers.ImageResponse? = null
     private var portraitCache: Helpers.ImageResponse? = null
     private lateinit var imageCache: ImageCache
+    private lateinit var localPictures: LocalPictureSource
     private val imageRunnable = object : Runnable {
         override fun run() {
             if (isImageTimerRunning) {
@@ -129,6 +130,7 @@ class ScreenSaverService : DreamService() {
         txtPhotoInfo = findViewById(R.id.txtPhotoInfo)
         txtDateTime = findViewById(R.id.txtDateTime)
         imageCache = ImageCache(applicationContext)
+        localPictures = LocalPictureSource(applicationContext)
 
         webView.setOnTouchListener { _, _ ->
             finish()
@@ -210,7 +212,7 @@ class ScreenSaverService : DreamService() {
             var isMerged = false
 
             val isPortrait = randomBitmap.height > randomBitmap.width
-            if (!imageResponse.cached && isPortrait && serverSettings.layout == "splitview") {
+            if (!imageResponse.cached && !imageResponse.local && isPortrait && serverSettings.layout == "splitview") {
                 if (portraitCache != null) {
                     var decodedPortraitImageBitmap =
                         Helpers.decodeBitmapFromBytes(portraitCache!!.randomImageBase64)
@@ -232,14 +234,14 @@ class ScreenSaverService : DreamService() {
                     getNextImage()
                     return@launch
                 }
-            } else if (!imageResponse.cached) {
+            } else if (!imageResponse.cached && !imageResponse.local) {
                 randomBitmap = Helpers.reduceBitmapQuality(randomBitmap, maxSize * 2)
             }
 
             withContext(Dispatchers.Main) {
                 updateUI(randomBitmap, thumbHashBitmap, isMerged, imageResponse)
                 // Keep the last pictures on disk so a dead server does not blank the frame
-                if (!imageResponse.cached) {
+                if (!imageResponse.cached && !imageResponse.local) {
                     CoroutineScope(Dispatchers.IO).launch {
                         imageCache.save(
                             randomBitmap,
@@ -426,6 +428,33 @@ class ScreenSaverService : DreamService() {
     }
 
     private fun getNextImage() {
+        if (localPictures.shouldTryLocal()) {
+            val order = if (::serverSettings.isInitialized) serverSettings.imageOrder else null
+            val dateFormat = if (::serverSettings.isInitialized) serverSettings.photoDateFormat else null
+            val maxSize = localPictureMaxSize()
+            CoroutineScope(Dispatchers.IO).launch {
+                val local = localPictures.next(maxSize, order, dateFormat)
+                withContext(Dispatchers.Main) {
+                    if (local != null) {
+                        previousImage = currentImage
+                        currentImage = local
+                        showImage(local)
+                    } else {
+                        getNextRemoteImage()
+                    }
+                }
+            }
+        } else {
+            getNextRemoteImage()
+        }
+    }
+
+    private fun localPictureMaxSize(): Int {
+        val decorView = window.decorView
+        return maxOf(decorView.width, decorView.height, 1280)
+    }
+
+    private fun getNextRemoteImage() {
         if (offlineMode) {
             // Server not reached yet: keep rotating the cached pictures while
             // serverCheckRunnable looks for the connection in the background
