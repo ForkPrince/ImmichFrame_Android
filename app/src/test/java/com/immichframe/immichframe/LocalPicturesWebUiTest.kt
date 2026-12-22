@@ -55,7 +55,7 @@ class LocalPicturesWebUiTest {
         )
 
         assertTrue(html.contains("NO FOLDER SELECTED"))
-        assertTrue(html.contains("Pictures folder"))
+        assertTrue(html.contains("Browse Device Folders"))
         assertFalse(html.contains("Delete all"))
     }
 

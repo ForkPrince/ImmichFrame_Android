@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import androidx.preference.PreferenceManager
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.text.SimpleDateFormat
@@ -100,17 +101,81 @@ class SafPictureFolder(
             mimeType?.startsWith("image/", ignoreCase = true) == true ||
                     name.substringAfterLast('.', "").lowercase(Locale.ROOT) in PICTURE_EXTENSIONS
 
-        /** The folder saved in settings, or null when nothing has been picked yet. */
-        fun fromPreferences(context: Context): SafPictureFolder? {
-            val value = PreferenceManager.getDefaultSharedPreferences(context)
-                .getString(LocalImageSettings.KEY_FOLDER, null)
-                ?.takeIf { it.isNotBlank() } ?: return null
+        fun mimeTypeFor(name: String): String =
+            when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                "bmp" -> "image/bmp"
+                "heic", "heif" -> "image/heic"
+                "avif" -> "image/avif"
+                else -> "image/jpeg"
+            }
+    }
+}
+
+/**
+ * [PictureFolder] backed by a plain directory. Used on frames without the
+ * system folder picker, where the user browses the filesystem in-app.
+ */
+class FilePictureFolder(private val dir: File) : PictureFolder {
+
+    override val displayName: String
+        get() = dir.absolutePath
+
+    override fun list(): List<LocalPicture> = try {
+        dir.listFiles().orEmpty()
+            .filter { it.isFile && SafPictureFolder.isPicture(it.name, null) }
+            .map {
+                LocalPicture(it.name, it.length(), it.lastModified(), SafPictureFolder.mimeTypeFor(it.name))
+            }
+            .sortedBy { it.name.lowercase(Locale.ROOT) }
+    } catch (e: Exception) {
+        Log.w("FilePictureFolder", "Unable to list folder: ${e.message}")
+        emptyList()
+    }
+
+    override fun read(name: String): InputStream? = try {
+        File(dir, name).takeIf { it.isFile }?.inputStream()
+    } catch (e: Exception) {
+        Log.w("FilePictureFolder", "Unable to read $name: ${e.message}")
+        null
+    }
+
+    override fun write(name: String, mimeType: String): OutputStream? = try {
+        if (!dir.exists() && !dir.mkdirs()) {
+            null
+        } else {
+            File(dir, name).outputStream()
+        }
+    } catch (e: Exception) {
+        Log.w("FilePictureFolder", "Unable to write $name: ${e.message}")
+        null
+    }
+
+    override fun delete(name: String): Boolean = try {
+        File(dir, name).delete()
+    } catch (e: Exception) {
+        Log.w("FilePictureFolder", "Unable to delete $name: ${e.message}")
+        false
+    }
+}
+
+/** Resolves the folder saved in settings, whichever way it was picked. */
+object PictureFolders {
+    fun fromPreferences(context: Context): PictureFolder? {
+        val value = PreferenceManager.getDefaultSharedPreferences(context)
+            .getString(LocalImageSettings.KEY_FOLDER, null)
+            ?.takeIf { it.isNotBlank() } ?: return null
+        return if (value.startsWith("content://")) {
             val uri = try {
                 Uri.parse(value)
             } catch (_: Exception) {
                 return null
             }
-            return SafPictureFolder(context, uri)
+            SafPictureFolder(context, uri)
+        } else {
+            FilePictureFolder(File(value))
         }
     }
 }
@@ -375,7 +440,7 @@ object LocalImageSettings {
 
 /** Entry point used by the frame and the screensaver. */
 class LocalPictureSource(private val context: Context) {
-    val store = LocalImageStore { SafPictureFolder.fromPreferences(context) }
+    val store = LocalImageStore { PictureFolders.fromPreferences(context) }
 
     fun shouldTryLocal(): Boolean = LocalImageSettings.shouldUseLocal(
         enabled = LocalImageSettings.isEnabled(context),

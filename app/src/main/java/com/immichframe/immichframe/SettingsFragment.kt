@@ -48,6 +48,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.text.DateFormatSymbols
 import java.util.Locale
+import java.io.File
 
 class SettingsFragment : PreferenceFragmentCompat() {
     private var wifiManager: WifiManager? = null
@@ -91,6 +92,12 @@ class SettingsFragment : PreferenceFragmentCompat() {
             }
             LocalImageSettings.setFolder(requireContext(), uri.toString())
             updateLocalPicturesSummary()
+        }
+
+    // Frames without the system folder picker browse the filesystem in-app
+    private val storagePermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            showFolderBrowser(initialBrowseDirectory())
         }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
@@ -650,9 +657,13 @@ class SettingsFragment : PreferenceFragmentCompat() {
             try {
                 folderPickerLauncher.launch(null)
             } catch (_: Exception) {
-                Toast.makeText(requireContext(), "No folder picker available", Toast.LENGTH_SHORT)
-                    .show()
+                // No DocumentsUI on this device
+                requestStoragePermissionAndBrowse()
             }
+            true
+        }
+        findPreference<Preference>("localPicturesBrowse")?.setOnPreferenceClickListener {
+            requestStoragePermissionAndBrowse()
             true
         }
         findPreference<Preference>("localPicturesWebUi")?.setOnPreferenceClickListener {
@@ -669,6 +680,70 @@ class SettingsFragment : PreferenceFragmentCompat() {
             true
         }
         updateLocalPicturesSummary()
+    }
+
+    private fun storagePermissions(): List<String> = when {
+        Build.VERSION.SDK_INT >= 33 -> listOf(Manifest.permission.READ_MEDIA_IMAGES)
+        Build.VERSION.SDK_INT >= 30 -> listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        else -> listOf(
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.WRITE_EXTERNAL_STORAGE
+        )
+    }
+
+    private fun requestStoragePermissionAndBrowse() {
+        val missing = storagePermissions().filter {
+            ContextCompat.checkSelfPermission(requireContext(), it) !=
+                    PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isNotEmpty()) {
+            storagePermissionLauncher.launch(missing.toTypedArray())
+        } else {
+            showFolderBrowser(initialBrowseDirectory())
+        }
+    }
+
+    private fun initialBrowseDirectory(): File {
+        val saved = LocalImageSettings.folder(requireContext())
+        if (saved != null && !saved.startsWith("content://")) {
+            val dir = File(saved)
+            if (dir.isDirectory) return dir
+        }
+        @Suppress("DEPRECATION")
+        val external = Environment.getExternalStorageDirectory()
+        return if (external != null && external.exists()) external else File("/")
+    }
+
+    private fun showFolderBrowser(current: File) {
+        val directories = try {
+            current.listFiles().orEmpty()
+                .filter { it.isDirectory && it.canRead() }
+                .sortedBy { it.name.lowercase(Locale.getDefault()) }
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val parent = current.parentFile
+        val labels = mutableListOf<String>()
+        if (parent != null) labels.add("..  ${parent.absolutePath}")
+        directories.forEach { labels.add("${it.name}/") }
+        if (labels.isEmpty()) labels.add("(no folders here)")
+
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(current.absolutePath)
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (parent != null && which == 0) {
+                    showFolderBrowser(parent)
+                } else {
+                    val index = which - (if (parent != null) 1 else 0)
+                    directories.getOrNull(index)?.let { showFolderBrowser(it) }
+                }
+            }
+            .setPositiveButton("Use this folder") { _, _ ->
+                LocalImageSettings.setFolder(requireContext(), current.absolutePath)
+                updateLocalPicturesSummary()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun updateLocalPicturesSummary() {

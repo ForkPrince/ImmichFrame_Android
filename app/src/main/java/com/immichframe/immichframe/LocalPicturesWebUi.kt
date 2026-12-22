@@ -104,8 +104,9 @@ object LocalPicturesWebUi {
                 """
                 <section class="empty">
                   <h2>No folder</h2>
-                  <p>Open ImmichFrame settings on the frame, tap “Pictures folder”, and choose the folder
-                  that holds your pictures. This page can then list, upload and delete them, and mix them
+                  <p>Open ImmichFrame settings on the frame and pick a folder under
+                  “Local Pictures” (use “Browse Device Folders” if the system folder picker
+                  is missing). This page can then list, upload and delete them, and mix them
                   into the slideshow with your Immich pictures.</p>
                 </section>
                 """.trimIndent()

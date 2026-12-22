@@ -1,5 +1,6 @@
 package com.immichframe.immichframe
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -16,7 +17,7 @@ class LocalPicturesTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    private class FilePictureFolder(val dir: File) : PictureFolder {
+    private class TempPictureFolder(val dir: File) : PictureFolder {
         override val displayName = "Test folder"
 
         override fun list(): List<LocalPicture> = dir.listFiles().orEmpty()
@@ -33,7 +34,7 @@ class LocalPicturesTest {
         override fun delete(name: String): Boolean = File(dir, name).delete()
     }
 
-    private fun newFolder(): FilePictureFolder = FilePictureFolder(tempFolder.newFolder())
+    private fun newFolder(): TempPictureFolder = TempPictureFolder(tempFolder.newFolder())
 
     // --- Mixing ------------------------------------------------------------
 
@@ -149,5 +150,37 @@ class LocalPicturesTest {
         assertEquals(0, store.clear())
         assertNull(store.loadNext(1000, null, null))
         assertNull(store.thumbnail("a.jpg"))
+    }
+
+    // --- Plain filesystem folder (no system file picker) -------------------
+
+    @Test
+    fun fileFolder_listsReadsWritesAndDeletes() {
+        val dir = tempFolder.newFolder()
+        File(dir, "a.jpg").writeBytes(byteArrayOf(1, 2, 3))
+        File(dir, "notes.txt").writeText("not a picture")
+        val folder = FilePictureFolder(dir)
+
+        assertEquals(listOf("a.jpg"), folder.list().map { it.name })
+        assertEquals("image/jpeg", folder.list().first().mimeType)
+        folder.read("a.jpg")!!.use {
+            assertArrayEquals(byteArrayOf(1, 2, 3), it.readBytes())
+        }
+
+        folder.write("b.png", "image/png")!!.use { it.write(byteArrayOf(9)) }
+        assertTrue(File(dir, "b.png").exists())
+        assertTrue(folder.delete("b.png"))
+        assertFalse(File(dir, "b.png").exists())
+    }
+
+    @Test
+    fun fileFolder_storeDecodesThePickedDirectory() {
+        val dir = tempFolder.newFolder()
+        val store = LocalImageStore { FilePictureFolder(dir) }
+
+        store.save("holiday.png", "image/png", byteArrayOf(1, 2).inputStream())
+
+        assertEquals(listOf("holiday.png"), store.list().map { it.name })
+        assertEquals(2, store.stats().bytes)
     }
 }

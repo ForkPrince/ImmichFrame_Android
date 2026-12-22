@@ -7,7 +7,6 @@ import androidx.preference.PreferenceManager
 import fi.iki.elonen.NanoHTTPD
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.util.Locale
 
 /**
  * Tiny HTTP control server for the frame (port 53287). It answers the
@@ -132,7 +131,7 @@ class RpcHttpServer(
                 val originalName = originalNames.getOrNull(index) ?: temp.name
                 if (!isImageFile(temp)) return@forEachIndexed
                 temp.inputStream().use { input ->
-                    if (localPictures.store.save(originalName, mimeTypeFor(originalName), input) != null) {
+                    if (localPictures.store.save(originalName, SafPictureFolder.mimeTypeFor(originalName), input) != null) {
                         savedAny = true
                     }
                 }
@@ -196,17 +195,6 @@ class RpcHttpServer(
         BitmapFactory.decodeFile(file.absolutePath, bounds)
         return bounds.outWidth > 0 && bounds.outHeight > 0
     }
-
-    private fun mimeTypeFor(name: String): String =
-        when (name.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
-            "png" -> "image/png"
-            "webp" -> "image/webp"
-            "gif" -> "image/gif"
-            "bmp" -> "image/bmp"
-            "heic", "heif" -> "image/heic"
-            "avif" -> "image/avif"
-            else -> "image/jpeg"
-        }
 
     private fun redirect(location: String): Response =
         newFixedLengthResponse(Response.Status.REDIRECT_SEE_OTHER, MIME_PLAINTEXT, "").apply {

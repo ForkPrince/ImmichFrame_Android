@@ -49,6 +49,10 @@
             android:key="localPicturesFolder"
             android:title="Pictures Folder" />
         <Preference
+            android:key="localPicturesBrowse"
+            android:summary="Use this if the folder picker does not open"
+            android:title="Browse Device Folders" />
+        <Preference
             android:key="localPicturesWebUi"
             android:title="Manage Local Pictures" />
     </PreferenceCategory>
